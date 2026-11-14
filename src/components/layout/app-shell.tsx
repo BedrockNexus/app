@@ -8,6 +8,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { Link, Outlet } from '@tanstack/react-router'
+import { AccountButton } from '@/components/account/account-button'
 import { cn } from '@/lib/utils'
 
 const NAV_CLASS =
@@ -89,7 +90,8 @@ export function AppShell() {
 						<NavItem icon={Bookmark02Icon} label="Library" />
 					</Link>
 
-					<div className="mt-auto pt-4">
+					<div className="mt-auto flex flex-col gap-0.5 pt-4">
+						<AccountButton />
 						<Link
 							activeProps={{ className: ACTIVE_CLASS }}
 							className={NAV_CLASS}

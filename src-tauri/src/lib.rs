@@ -1,3 +1,4 @@
+mod account;
 mod error;
 mod install;
 mod minecraft;
@@ -164,17 +165,53 @@ fn path_string(path: &Path) -> String {
     path.to_string_lossy().to_string()
 }
 
+#[tauri::command]
+fn account_has_session() -> bool {
+    account::has_session()
+}
+
+#[tauri::command]
+async fn sign_in_start(app: AppHandle) -> Result<account::SignInStart> {
+    account::sign_in_start(app).await
+}
+
+#[tauri::command]
+fn sign_in_cancel(app: AppHandle) {
+    account::sign_in_cancel(&app)
+}
+
+#[tauri::command]
+async fn sign_out(app: AppHandle) -> Result<()> {
+    account::sign_out(&app).await
+}
+
+#[tauri::command]
+async fn me_request(
+    app: AppHandle,
+    method: String,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> Result<account::MeResponse> {
+    account::me_request(&app, &method, &path, body).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(InstallLock::default())
+        .manage(account::AccountState::default())
         .invoke_handler(tauri::generate_handler![
             find_minecraft,
             list_installed,
             install_release,
             uninstall_pack,
             reveal_path,
+            account_has_session,
+            sign_in_start,
+            sign_in_cancel,
+            sign_out,
+            me_request,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BedrockNexus");

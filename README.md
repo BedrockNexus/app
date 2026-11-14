@@ -19,6 +19,8 @@ the public catalog API at `https://api.bedrocknexus.com/v1`.
   yourself to their BedrockNexus listing (`POST /v1/packs/lookup`), and offers
   updates for packs the app installed (`POST /v1/updates`).
 - **Servers** can be added to Minecraft's server list with one click.
+- **Library**: sign in to see what you saved on BedrockNexus, install it in one
+  click (or all at once), and save or remove items from project pages.
 
 Minecraft is found at `%APPDATA%\Minecraft Bedrock\Users\Shared\games\com.mojang`
 (the current Windows build), or the older Microsoft Store location.
@@ -34,11 +36,12 @@ bun tauri dev
 ```
 
 To test against a local API (the `api` repo on port 3001, for example with the
-dev Convex deployment), set both variables. The Rust side only accepts
-downloads from this origin and reads it at compile time:
+dev Convex deployment) and a local Hub (port 3000), set these. The Rust side
+only accepts downloads and sign-in from these origins and reads them at
+compile time:
 
 ```sh
-VITE_API_URL=http://127.0.0.1:3001 BEDROCKNEXUS_API_URL=http://127.0.0.1:3001 bun tauri dev
+VITE_API_URL=http://127.0.0.1:3001 BEDROCKNEXUS_API_URL=http://127.0.0.1:3001 VITE_SITE_URL=http://localhost:3000 BEDROCKNEXUS_SITE_URL=http://localhost:3000 bun tauri dev
 ```
 
 Other commands:
@@ -64,3 +67,11 @@ src-tauri/src/
   install.rs         Download, checksum, safe unpacking, placing packs
   records.rs         Which packs the app installed, and from which listing
 ```
+
+## Signing in
+
+The app signs in with a code you approve on bedrocknexus.com/device (OAuth
+device authorization in Better Auth). The session token is stored in Windows
+Credential Manager by the Rust side and never reaches the web view. For each
+signed-in call, Rust trades it at the Hub (`/api/auth/convex/token`) for a
+short-lived Convex token and sends that to `/v1/me` on the API.

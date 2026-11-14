@@ -8,6 +8,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import { SaveButton } from '@/components/account/save-button'
 import { InstallButton } from '@/components/install-button'
 import { Markdown } from '@/components/markdown'
 import { ProjectIcon } from '@/components/project-card'
@@ -111,6 +112,11 @@ export function ProjectPage() {
 							installedVersion={installedVersion}
 							name={project.name}
 							release={latest}
+							section={section}
+						/>
+						<SaveButton
+							id={project.id}
+							name={project.name}
 							section={section}
 						/>
 						<Button

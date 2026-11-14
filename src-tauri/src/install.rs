@@ -153,7 +153,11 @@ fn is_archive(name: &str) -> bool {
 
 /// The folder holding `manifest.json`, as a `/`-separated prefix ("" for the root).
 fn manifest_prefix(path: &Path) -> Option<String> {
-    if !path.file_name()?.to_str()?.eq_ignore_ascii_case("manifest.json") {
+    if !path
+        .file_name()?
+        .to_str()?
+        .eq_ignore_ascii_case("manifest.json")
+    {
         return None;
     }
     let parent = path.parent()?;
