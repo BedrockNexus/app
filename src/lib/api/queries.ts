@@ -1,0 +1,181 @@
+import {
+	infiniteQueryOptions,
+	keepPreviousData,
+	queryOptions,
+} from '@tanstack/react-query'
+import {
+	api,
+	type ContentDetail,
+	type ContentSection,
+	type ContentSort,
+	type ContentSummary,
+	unwrap,
+} from './client'
+
+const PAGE_SIZE = 24
+
+export interface ContentFilters {
+	q: string
+	sort: ContentSort
+	category: string[]
+	gameVersion: string[]
+}
+
+export function contentListQuery(
+	section: ContentSection,
+	filters: ContentFilters,
+) {
+	return infiniteQueryOptions({
+		queryKey: ['content', section, filters],
+		initialPageParam: undefined as string | undefined,
+		placeholderData: keepPreviousData,
+		queryFn: async ({ pageParam, signal }) => {
+			const query = {
+				limit: PAGE_SIZE,
+				cursor: pageParam,
+				q: filters.q || undefined,
+				sort: filters.sort,
+				category: filters.category.length
+					? filters.category
+					: undefined,
+				gameVersion: filters.gameVersion.length
+					? filters.gameVersion
+					: undefined,
+			}
+			const page =
+				section === 'addons'
+					? unwrap(
+							await api.GET('/v1/addons', {
+								params: { query },
+								signal,
+							}),
+						)
+					: unwrap(
+							await api.GET('/v1/resource-packs', {
+								params: { query },
+								signal,
+							}),
+						)
+			return {
+				data: page.data as ContentSummary[],
+				pagination: page.pagination,
+			}
+		},
+		getNextPageParam: (last) =>
+			last.pagination.hasMore
+				? (last.pagination.nextCursor ?? undefined)
+				: undefined,
+	})
+}
+
+export function contentDetailQuery(section: ContentSection, id: string) {
+	return queryOptions({
+		queryKey: ['content', section, 'detail', id],
+		queryFn: async ({ signal }) => {
+			const params = { path: { reference: id } }
+			const result =
+				section === 'addons'
+					? unwrap(
+							await api.GET('/v1/addons/{reference}', {
+								params,
+								signal,
+							}),
+						)
+					: unwrap(
+							await api.GET('/v1/resource-packs/{reference}', {
+								params,
+								signal,
+							}),
+						)
+			return result.data as ContentDetail
+		},
+	})
+}
+
+export function contentReleasesQuery(section: ContentSection, id: string) {
+	return queryOptions({
+		queryKey: ['content', section, 'releases', id],
+		queryFn: async ({ signal }) => {
+			const params = { path: { reference: id } }
+			const result =
+				section === 'addons'
+					? unwrap(
+							await api.GET('/v1/addons/{reference}/releases', {
+								params,
+								signal,
+							}),
+						)
+					: unwrap(
+							await api.GET(
+								'/v1/resource-packs/{reference}/releases',
+								{ params, signal },
+							),
+						)
+			return result.data
+		},
+	})
+}
+
+export function categoriesQuery(section: ContentSection) {
+	return queryOptions({
+		queryKey: ['categories', section],
+		staleTime: 60 * 60 * 1000,
+		queryFn: async ({ signal }) =>
+			section === 'addons'
+				? unwrap(await api.GET('/v1/addon-categories', { signal })).data
+				: unwrap(
+						await api.GET('/v1/resource-pack-categories', {
+							signal,
+						}),
+					).data,
+	})
+}
+
+export const gameVersionsQuery = queryOptions({
+	queryKey: ['game-versions'],
+	staleTime: 60 * 60 * 1000,
+	queryFn: async ({ signal }) =>
+		unwrap(await api.GET('/v1/game-versions', { signal })).data,
+})
+
+export type ServerSort = 'players' | 'trending' | 'rating' | 'newest'
+
+export function serverListQuery(filters: {
+	q: string
+	sort: ServerSort
+	category: string[]
+}) {
+	return infiniteQueryOptions({
+		queryKey: ['servers', filters],
+		initialPageParam: undefined as string | undefined,
+		placeholderData: keepPreviousData,
+		queryFn: async ({ pageParam, signal }) =>
+			unwrap(
+				await api.GET('/v1/servers', {
+					params: {
+						query: {
+							limit: PAGE_SIZE,
+							cursor: pageParam,
+							q: filters.q || undefined,
+							sort: filters.sort,
+							category: filters.category.length
+								? filters.category
+								: undefined,
+						},
+					},
+					signal,
+				}),
+			),
+		getNextPageParam: (last) =>
+			last.pagination.hasMore
+				? (last.pagination.nextCursor ?? undefined)
+				: undefined,
+	})
+}
+
+export const serverCategoriesQuery = queryOptions({
+	queryKey: ['server-categories'],
+	staleTime: 60 * 60 * 1000,
+	queryFn: async ({ signal }) =>
+		unwrap(await api.GET('/v1/server-categories', { signal })).data,
+})

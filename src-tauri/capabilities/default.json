@@ -1,0 +1,17 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "default",
+	"description": "The main window: core events, and opening web and minecraft:// links.",
+	"windows": ["main"],
+	"permissions": [
+		"core:default",
+		{
+			"identifier": "opener:allow-open-url",
+			"allow": [
+				{ "url": "https://*" },
+				{ "url": "http://*" },
+				{ "url": "minecraft:*" }
+			]
+		}
+	]
+}
