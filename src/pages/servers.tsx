@@ -5,7 +5,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useCallback } from 'react'
 import { toast } from 'sonner'
 import { FilterSelect } from '@/components/filter-select'
@@ -58,14 +58,22 @@ function ServerRow({ server }: { server: ServerSummary }) {
 	const online = server.status.online
 	return (
 		<div className="flex items-center gap-4 rounded-lg border bg-card p-4">
-			<ProjectIcon
-				className="size-14 text-xl"
-				name={server.name}
-				src={server.logoUrl}
-			/>
+			<Link params={{ id: server.id }} to="/servers/$id">
+				<ProjectIcon
+					className="size-14 text-xl"
+					name={server.name}
+					src={server.logoUrl}
+				/>
+			</Link>
 			<div className="flex min-w-0 flex-1 flex-col gap-1">
 				<div className="flex items-center gap-2">
-					<h3 className="truncate font-semibold">{server.name}</h3>
+					<Link
+						className="truncate font-semibold hover:text-primary"
+						params={{ id: server.id }}
+						to="/servers/$id"
+					>
+						<h3 className="truncate">{server.name}</h3>
+					</Link>
 					<span
 						className={cn(
 							'inline-flex items-center gap-1.5 text-xs',

@@ -282,6 +282,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/addons/{reference}/gallery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A add-on's screenshots, in the creator's order */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred) or current `slug`. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GalleryImage"][];
+                        };
+                    };
+                };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/addons/{reference}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A add-on's reviews and rating summary */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Defaults to recent. */
+                    sort?: "recent" | "rating";
+                    /** @description How many reviews, 1 to 50. Defaults to 20. */
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred) or current `slug`. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["Review"][];
+                            summary: components["schemas"]["ReviewSummary"];
+                        };
+                    };
+                };
+                400: components["responses"]["400"];
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/resource-packs": {
         parameters: {
             query?: never;
@@ -549,6 +644,101 @@ export interface paths {
                         };
                     };
                 };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/resource-packs/{reference}/gallery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A resource pack's screenshots, in the creator's order */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred) or current `slug`. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GalleryImage"][];
+                        };
+                    };
+                };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/resource-packs/{reference}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A resource pack's reviews and rating summary */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Defaults to recent. */
+                    sort?: "recent" | "rating";
+                    /** @description How many reviews, 1 to 50. Defaults to 20. */
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred) or current `slug`. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["Review"][];
+                            summary: components["schemas"]["ReviewSummary"];
+                        };
+                    };
+                };
+                400: components["responses"]["400"];
                 404: components["responses"]["404"];
                 429: components["responses"]["429"];
                 503: components["responses"]["503"];
@@ -1326,6 +1516,145 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/servers/{reference}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A server's latest ping */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred), address or current `slug`. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ServerStatus"];
+                        };
+                    };
+                };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/servers/{reference}/gallery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A server's screenshots, in the owner's order */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred), address or current `slug`. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["GalleryImage"][];
+                        };
+                    };
+                };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/servers/{reference}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A server's reviews and rating summary */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Defaults to recent. */
+                    sort?: "recent" | "rating";
+                    /** @description How many reviews, 1 to 50. Defaults to 20. */
+                    limit?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred), address or current `slug`. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["Review"][];
+                            summary: components["schemas"]["ReviewSummary"];
+                        };
+                    };
+                };
+                400: components["responses"]["400"];
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1529,6 +1858,52 @@ export interface components {
                 code: string;
                 message: string;
             };
+        };
+        GalleryImage: {
+            caption: string | null;
+            url: string;
+        };
+        Review: {
+            author: null | {
+                displayName: string | null;
+                imageUrl: string | null;
+                /** @description Profile on BedrockNexus. */
+                url: string | null;
+            };
+            content: string;
+            /** Format: date-time */
+            createdAt: string | null;
+            edited: boolean;
+            helpful: number;
+            rating: number;
+            /** @description The creator's or owner's reply. */
+            reply: null | {
+                content: string;
+                /** Format: date-time */
+                createdAt: string | null;
+            };
+        };
+        ReviewSummary: {
+            averageRating: number;
+            /** @description Reviews per star rating, keyed "1" to "5". */
+            distribution: {
+                [key: string]: number;
+            };
+            total: number;
+        };
+        ServerStatus: {
+            /** Format: date-time */
+            checkedAt: string | null;
+            /** Format: date-time */
+            lastOnlineAt: string | null;
+            latencyMs: number | null;
+            maxPlayers: number | null;
+            /** @description Null until the first check. */
+            online: boolean | null;
+            players: number;
+            /** @description Share of recent checks that found it online. */
+            uptimePercent: number | null;
+            version: string | null;
         };
         Owner: {
             displayName: string | null;

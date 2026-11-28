@@ -179,3 +179,109 @@ export const serverCategoriesQuery = queryOptions({
 	queryFn: async ({ signal }) =>
 		unwrap(await api.GET('/v1/server-categories', { signal })).data,
 })
+
+export function contentGalleryQuery(section: ContentSection, id: string) {
+	return queryOptions({
+		queryKey: ['content', section, 'gallery', id],
+		queryFn: async ({ signal }) => {
+			const params = { path: { reference: id } }
+			const result =
+				section === 'addons'
+					? unwrap(
+							await api.GET('/v1/addons/{reference}/gallery', {
+								params,
+								signal,
+							}),
+						)
+					: unwrap(
+							await api.GET(
+								'/v1/resource-packs/{reference}/gallery',
+								{ params, signal },
+							),
+						)
+			return result.data
+		},
+	})
+}
+
+export function contentReviewsQuery(section: ContentSection, id: string) {
+	return queryOptions({
+		queryKey: ['content', section, 'reviews', id],
+		queryFn: async ({ signal }) => {
+			const params = {
+				path: { reference: id },
+				query: { limit: 50 },
+			}
+			return section === 'addons'
+				? unwrap(
+						await api.GET('/v1/addons/{reference}/reviews', {
+							params,
+							signal,
+						}),
+					)
+				: unwrap(
+						await api.GET(
+							'/v1/resource-packs/{reference}/reviews',
+							{
+								params,
+								signal,
+							},
+						),
+					)
+		},
+	})
+}
+
+export function serverDetailQuery(id: string) {
+	return queryOptions({
+		queryKey: ['servers', 'detail', id],
+		queryFn: async ({ signal }) =>
+			unwrap(
+				await api.GET('/v1/servers/{reference}', {
+					params: { path: { reference: id } },
+					signal,
+				}),
+			).data,
+	})
+}
+
+/** The latest ping. Servers are checked every few minutes. */
+export function serverStatusQuery(id: string) {
+	return queryOptions({
+		queryKey: ['servers', 'status', id],
+		refetchInterval: 60_000,
+		queryFn: async ({ signal }) =>
+			unwrap(
+				await api.GET('/v1/servers/{reference}/status', {
+					params: { path: { reference: id } },
+					signal,
+				}),
+			).data,
+	})
+}
+
+export function serverGalleryQuery(id: string) {
+	return queryOptions({
+		queryKey: ['servers', 'gallery', id],
+		queryFn: async ({ signal }) =>
+			unwrap(
+				await api.GET('/v1/servers/{reference}/gallery', {
+					params: { path: { reference: id } },
+					signal,
+				}),
+			).data,
+	})
+}
+
+export function serverReviewsQuery(id: string) {
+	return queryOptions({
+		queryKey: ['servers', 'reviews', id],
+		queryFn: async ({ signal }) =>
+			unwrap(
+				await api.GET('/v1/servers/{reference}/reviews', {
+					params: { path: { reference: id }, query: { limit: 50 } },
+					signal,
+				}),
+			),
+	})
+}

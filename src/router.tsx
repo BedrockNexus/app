@@ -12,6 +12,7 @@ import { BrowsePage } from '@/pages/browse'
 import { InstalledPage } from '@/pages/installed'
 import { LibraryPage } from '@/pages/library'
 import { ProjectPage } from '@/pages/project'
+import { ServerPage } from '@/pages/server'
 import { ServersPage } from '@/pages/servers'
 import { SettingsPage } from '@/pages/settings'
 
@@ -24,6 +25,16 @@ const CONTENT_SORTS: ContentSort[] = [
 	'rating',
 ]
 const SERVER_SORTS: ServerSort[] = ['players', 'trending', 'rating', 'newest']
+
+export type ProjectTab = 'description' | 'gallery' | 'versions' | 'reviews'
+const PROJECT_TABS: ProjectTab[] = [
+	'description',
+	'gallery',
+	'versions',
+	'reviews',
+]
+export type ServerTab = 'about' | 'gallery' | 'reviews'
+const SERVER_TABS: ServerTab[] = ['about', 'gallery', 'reviews']
 
 function oneOf<T extends string>(value: unknown, options: T[], fallback: T) {
 	return options.includes(value as T) ? (value as T) : fallback
@@ -85,6 +96,9 @@ export const projectRoute = createRoute({
 		}),
 		stringify: (params) => params,
 	},
+	validateSearch: (search: { tab?: unknown } & SearchSchemaInput) => ({
+		tab: oneOf(search.tab, PROJECT_TABS, 'description'),
+	}),
 	component: ProjectPage,
 })
 
@@ -103,6 +117,15 @@ export const serversRoute = createRoute({
 		category: stringList(search.category),
 	}),
 	component: ServersPage,
+})
+
+export const serverRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/servers/$id',
+	validateSearch: (search: { tab?: unknown } & SearchSchemaInput) => ({
+		tab: oneOf(search.tab, SERVER_TABS, 'about'),
+	}),
+	component: ServerPage,
 })
 
 const installedRoute = createRoute({
@@ -128,6 +151,7 @@ const routeTree = rootRoute.addChildren([
 	browseRoute,
 	projectRoute,
 	serversRoute,
+	serverRoute,
 	installedRoute,
 	libraryRoute,
 	settingsRoute,

@@ -1,8 +1,14 @@
 import ReactMarkdown from 'react-markdown'
+import rehypeRaw from 'rehype-raw'
+import rehypeSanitize from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 import { openExternal } from '@/lib/open'
 
-/** Creator-written Markdown. Links open in the browser, never inside the app. */
+/**
+ * Creator-written Markdown. Older descriptions are HTML, so inline HTML is
+ * allowed and then sanitized with GitHub's allow-list, as on the website.
+ * Links open in the browser, never inside the app.
+ */
 export function Markdown({ children }: { children: string }) {
 	return (
 		<div
@@ -25,6 +31,7 @@ export function Markdown({ children }: { children: string }) {
 						</a>
 					),
 				}}
+				rehypePlugins={[rehypeRaw, rehypeSanitize]}
 				remarkPlugins={[remarkGfm]}
 			>
 				{children}

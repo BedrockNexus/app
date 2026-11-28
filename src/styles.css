@@ -179,6 +179,16 @@
 }
 
 @layer utilities {
+	/* Small label above a page title, as on the website. */
+	.eyebrow {
+		font-family: var(--font-mono);
+		font-size: 0.75rem;
+		font-weight: 600;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--ember-text);
+	}
+
 	.strata {
 		background-color: var(--stone);
 		background-image:

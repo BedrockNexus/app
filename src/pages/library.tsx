@@ -154,6 +154,14 @@ function Row({
 		>
 			{item.name}
 		</Link>
+	) : item.section === 'servers' ? (
+		<Link
+			className="truncate font-semibold hover:text-primary"
+			params={{ id: item.id }}
+			to="/servers/$id"
+		>
+			{item.name}
+		</Link>
 	) : (
 		<span className="truncate font-semibold">{item.name}</span>
 	)

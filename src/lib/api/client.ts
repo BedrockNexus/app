@@ -18,6 +18,11 @@ export type ContentDetail =
 	| Schemas['ResourcePackDetail']
 export type ContentRelease = Schemas['ContentRelease']
 export type ServerSummary = Schemas['ServerSummary']
+export type ServerDetail = Schemas['ServerDetail']
+export type ServerStatus = Schemas['ServerStatus']
+export type GalleryImage = Schemas['GalleryImage']
+export type Review = Schemas['Review']
+export type ReviewSummary = Schemas['ReviewSummary']
 
 /** The sections the app installs from. Plugins are for server software, not the game. */
 export type ContentSection = 'addons' | 'resource-packs'
