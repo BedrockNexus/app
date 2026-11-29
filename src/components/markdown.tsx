@@ -1,8 +1,26 @@
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
+import { SITE_URL } from '@/lib/api/client'
 import { openExternal } from '@/lib/open'
+
+/**
+ * Descriptions are written for the website, so editor uploads and internal
+ * links are site-relative (/api/r2/editor-media/...). In the app those would
+ * point at the app itself; resolve them against bedrocknexus.com instead.
+ */
+function resolveUrl(url: string) {
+	const safe = defaultUrlTransform(url)
+	if (!safe || /^[a-z][a-z0-9+.-]*:/i.test(safe) || safe.startsWith('#')) {
+		return safe
+	}
+	try {
+		return new URL(safe, `${SITE_URL}/`).href
+	} catch {
+		return ''
+	}
+}
 
 /**
  * Creator-written Markdown. Older descriptions are HTML, so inline HTML is
@@ -32,6 +50,7 @@ export function Markdown({ children }: { children: string }) {
 					),
 				}}
 				rehypePlugins={[rehypeRaw, rehypeSanitize]}
+				urlTransform={resolveUrl}
 				remarkPlugins={[remarkGfm]}
 			>
 				{children}

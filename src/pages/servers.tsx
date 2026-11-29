@@ -25,6 +25,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { joinServer } from '@/lib/account'
 import type { ServerSummary } from '@/lib/api/client'
 import {
 	type ServerSort,
@@ -47,11 +48,6 @@ function addressLabel(server: ServerSummary) {
 	return server.address.port === 19132
 		? server.address.host
 		: `${server.address.host}:${server.address.port}`
-}
-
-/** Bedrock's deep link that adds the server to the player's server list. */
-function addServerLink(server: ServerSummary) {
-	return `minecraft://?addExternalServer=${encodeURIComponent(server.name)}|${server.address.host}:${server.address.port}`
 }
 
 function ServerRow({ server }: { server: ServerSummary }) {
@@ -111,9 +107,15 @@ function ServerRow({ server }: { server: ServerSummary }) {
 				</button>
 			</div>
 			<div className="flex items-center gap-2">
-				<Button onClick={() => openExternal(addServerLink(server))}>
+				<Button
+					onClick={() =>
+						joinServer(server).catch((error) =>
+							toast.error(String(error)),
+						)
+					}
+				>
 					<HugeiconsIcon icon={PlayIcon} />
-					Add to Minecraft
+					Join
 				</Button>
 				<Tooltip>
 					<TooltipTrigger

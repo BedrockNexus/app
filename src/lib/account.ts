@@ -45,8 +45,9 @@ interface MeResponse {
 }
 
 async function me<T>(
-	method: 'GET' | 'PUT' | 'DELETE',
+	method: 'GET' | 'PUT' | 'POST' | 'DELETE',
 	path: string,
+	body: Record<string, unknown> | null = null,
 ): Promise<T> {
 	if (!isTauri()) {
 		throw new SignedOutError()
@@ -54,7 +55,7 @@ async function me<T>(
 	const response = await invoke<MeResponse>('me_request', {
 		method,
 		path,
-		body: null,
+		body,
 	})
 	if (response.status === 401) {
 		throw new SignedOutError()
@@ -113,6 +114,147 @@ export async function setSaved(
 			itemPath(section, id),
 		)
 	).data.saved
+}
+
+// --- Friends -----------------------------------------------------------------
+
+export interface FriendUser {
+	id: string
+	username: string
+	displayName: string
+	imageUrl: string | null
+	/** Their profile on the website. */
+	url: string
+}
+
+export interface FriendServer {
+	id: string
+	name: string
+	iconUrl: string | null
+	address: { host: string; port: number }
+}
+
+export interface FriendStatus {
+	online: boolean
+	/** The game is running on their PC. */
+	playing: boolean
+	lastOnlineAt: string | null
+	/** The server they joined from the app, if they share it. */
+	server: FriendServer | null
+}
+
+export interface Friend {
+	user: FriendUser
+	since: string
+	status: FriendStatus
+}
+
+export interface PendingFriend {
+	user: FriendUser
+	createdAt: string
+}
+
+export interface FriendSettings {
+	appearOffline: boolean
+	shareServer: boolean
+}
+
+const userPath = (base: string, id: string) =>
+	`${base}/${encodeURIComponent(id)}`
+
+export async function getFriends() {
+	return (await me<{ data: Friend[] }>('GET', '/v1/me/friends')).data
+}
+
+export async function getFriendRequests() {
+	return (
+		await me<{
+			data: { incoming: PendingFriend[]; outgoing: PendingFriend[] }
+		}>('GET', '/v1/me/friends/requests')
+	).data
+}
+
+/** `accepted` when they had already asked you. */
+export async function sendFriendRequest(username: string) {
+	return (
+		await me<{
+			data: { status: 'sent' | 'accepted' | 'friends'; user: FriendUser }
+		}>('POST', '/v1/me/friends/requests', { username })
+	).data
+}
+
+export async function acceptFriendRequest(id: string) {
+	await me('POST', `${userPath('/v1/me/friends/requests', id)}/accept`)
+}
+
+export async function declineFriendRequest(id: string) {
+	await me('POST', `${userPath('/v1/me/friends/requests', id)}/decline`)
+}
+
+export async function cancelFriendRequest(id: string) {
+	await me('DELETE', userPath('/v1/me/friends/requests', id))
+}
+
+export async function removeFriend(id: string) {
+	await me('DELETE', userPath('/v1/me/friends', id))
+}
+
+export async function getBlocked() {
+	return (await me<{ data: PendingFriend[] }>('GET', '/v1/me/blocks')).data
+}
+
+export async function blockUser(id: string) {
+	await me('PUT', userPath('/v1/me/blocks', id))
+}
+
+export async function unblockUser(id: string) {
+	await me('DELETE', userPath('/v1/me/blocks', id))
+}
+
+export async function getFriendSettings() {
+	return (
+		await me<{ data: FriendSettings }>('GET', '/v1/me/friends/settings')
+	).data
+}
+
+export async function updateFriendSettings(change: Partial<FriendSettings>) {
+	const settings = (
+		await me<{ data: FriendSettings }>(
+			'PUT',
+			'/v1/me/friends/settings',
+			change,
+		)
+	).data
+	refreshPresence()
+	return settings
+}
+
+/**
+ * Opens the game on a server. The app remembers it while the game runs, so
+ * friends can see it and join (src-tauri/src/presence.rs).
+ */
+export async function joinServer(server: {
+	id: string
+	address: { host: string; port: number }
+}) {
+	if (!isTauri()) {
+		window.open(
+			`minecraft://connect/?serverUrl=${encodeURIComponent(server.address.host)}&serverPort=${server.address.port}`,
+		)
+		return
+	}
+	await invoke('join_server', {
+		serverId: server.id,
+		host: server.address.host,
+		port: server.address.port,
+	})
+}
+
+/** Sends the app's status again now, e.g. right after signing in. */
+export function refreshPresence() {
+	if (isTauri()) {
+		invoke('presence_refresh').catch(() => undefined)
+	}
 }
 
 export interface SignInStart {

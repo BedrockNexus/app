@@ -24,7 +24,7 @@ serde_json = "1"
 json5 = "1"
 reqwest = { version = "0.13", features = ["stream", "json"] }
 futures-util = "0.3"
-tokio = { version = "1", features = ["fs", "io-util", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "sync", "time"] }
 sha2 = "0.11"
 hex = "0.4"
 zip = { version = "9", default-features = false, features = ["deflate"] }
@@ -33,6 +33,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 thiserror = "2"
 # The session token lives in Windows Credential Manager, not on disk.
 keyring = { version = "3", features = ["windows-native"] }
+
+# Finds the running game for friends' status (presence.rs).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp"] }
 
 [dev-dependencies]
 tempfile = "3"

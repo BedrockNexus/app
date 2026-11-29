@@ -3,11 +3,12 @@ mod error;
 mod install;
 mod minecraft;
 mod packs;
+mod presence;
 mod records;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, RunEvent, State};
 use tauri_plugin_opener::OpenerExt;
 
 use error::{Error, Result};
@@ -182,6 +183,7 @@ fn sign_in_cancel(app: AppHandle) {
 
 #[tauri::command]
 async fn sign_out(app: AppHandle) -> Result<()> {
+    presence::disconnect(&app).await;
     account::sign_out(&app).await
 }
 
@@ -195,12 +197,29 @@ async fn me_request(
     account::me_request(&app, &method, &path, body).await
 }
 
+/// Joins a server in the game and lets friends see it (presence.rs).
+#[tauri::command]
+fn join_server(app: AppHandle, server_id: String, host: String, port: u16) -> Result<()> {
+    presence::join_server(&app, &server_id, &host, port)
+}
+
+/// Sends the status again now, after sign-in or a sharing change.
+#[tauri::command]
+fn presence_refresh(app: AppHandle) {
+    presence::refresh(&app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(InstallLock::default())
         .manage(account::AccountState::default())
+        .manage(presence::PresenceState::default())
+        .setup(|app| {
+            tauri::async_runtime::spawn(presence::run(app.handle().clone()));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             find_minecraft,
             list_installed,
@@ -212,7 +231,21 @@ pub fn run() {
             sign_in_cancel,
             sign_out,
             me_request,
+            join_server,
+            presence_refresh,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running BedrockNexus");
+        .build(tauri::generate_context!())
+        .expect("error while building BedrockNexus")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                // Friends see the person go offline now, not minutes later.
+                tauri::async_runtime::block_on(async {
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_secs(3),
+                        presence::disconnect(app),
+                    )
+                    .await;
+                });
+            }
+        });
 }

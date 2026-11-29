@@ -5,11 +5,14 @@ import {
 	PuzzleIcon,
 	ServerStack01Icon,
 	Settings02Icon,
+	UserMultiple02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { Link, Outlet } from '@tanstack/react-router'
 import { AccountButton } from '@/components/account/account-button'
+import { useViewer } from '@/hooks/use-account'
 import { cn } from '@/lib/utils'
+import { useFriendRequests } from '@/pages/friends'
 
 const NAV_CLASS =
 	'flex items-center gap-3 rounded-md px-3 py-2 font-display font-semibold text-[15px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground'
@@ -30,6 +33,30 @@ function NavLabel({ children }: { children: string }) {
 		<p className="px-3 pt-4 pb-1.5 font-medium text-[11px] text-muted-foreground/70 uppercase tracking-wider">
 			{children}
 		</p>
+	)
+}
+
+/** The Friends link, with the number of requests waiting for an answer. */
+function FriendsLink() {
+	const viewer = useViewer()
+	const requests = useFriendRequests(Boolean(viewer.data))
+	const waiting = viewer.data ? (requests.data?.incoming.length ?? 0) : 0
+	return (
+		<Link
+			activeProps={{ className: ACTIVE_CLASS }}
+			className={NAV_CLASS}
+			to="/friends"
+		>
+			<NavItem icon={UserMultiple02Icon} label="Friends" />
+			{waiting > 0 ? (
+				<span
+					className="ml-auto rounded-sm bg-primary px-1.5 font-mono text-primary-foreground text-xs"
+					title={`${waiting} friend request${waiting === 1 ? '' : 's'}`}
+				>
+					{waiting}
+				</span>
+			) : null}
+		</Link>
 	)
 }
 
@@ -89,6 +116,7 @@ export function AppShell() {
 					>
 						<NavItem icon={Bookmark02Icon} label="Library" />
 					</Link>
+					<FriendsLink />
 
 					<div className="mt-auto flex flex-col gap-0.5 pt-4">
 						<AccountButton />

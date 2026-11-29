@@ -14,6 +14,7 @@ import { viewerQueryKey } from '@/hooks/use-account'
 import {
 	cancelSignIn,
 	onSignIn,
+	refreshPresence,
 	type SignInStart,
 	startSignIn,
 } from '@/lib/account'
@@ -72,6 +73,7 @@ export function SignInDialog({
 		const unlisten = onSignIn((event) => {
 			if (event.status === 'approved') {
 				queryClient.invalidateQueries({ queryKey: viewerQueryKey })
+				refreshPresence()
 				toast.success('Signed in to BedrockNexus')
 				onOpenChange(false)
 				return

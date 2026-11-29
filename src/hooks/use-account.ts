@@ -6,6 +6,8 @@ import { isTauri } from '@/lib/native'
 export const viewerQueryKey = ['viewer'] as const
 export const libraryQueryKey = ['library'] as const
 export const savedQueryKey = ['saved'] as const
+export const friendsQueryKey = ['friends'] as const
+export const friendRequestsQueryKey = ['friend-requests'] as const
 
 /** The signed-in user, or null. Refreshes when Rust reports a sign-in or sign-out. */
 export function useViewer() {
@@ -20,6 +22,8 @@ export function useViewer() {
 				viewerQueryKey,
 				libraryQueryKey,
 				savedQueryKey,
+				friendsQueryKey,
+				friendRequestsQueryKey,
 			]) {
 				queryClient.invalidateQueries({ queryKey })
 			}

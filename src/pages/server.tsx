@@ -1,4 +1,5 @@
 import {
+	AddSquareIcon,
 	ArrowLeft02Icon,
 	BookOpen01Icon,
 	CheckmarkBadge01Icon,
@@ -38,6 +39,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { joinServer } from '@/lib/account'
 import type { ServerDetail, ServerStatus } from '@/lib/api/client'
 import {
 	serverDetailQuery,
@@ -180,12 +182,35 @@ function Hero({
 				<div className="flex flex-wrap items-center gap-2.5">
 					<AddressField server={server} />
 					<Button
-						onClick={() => openExternal(addServerLink(server))}
+						onClick={() =>
+							joinServer(server).catch((error) =>
+								toast.error(String(error)),
+							)
+						}
 						size="xl"
 					>
 						<HugeiconsIcon icon={PlayIcon} />
-						Add to Minecraft
+						Join server
 					</Button>
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<Button
+									aria-label="Add to your server list in Minecraft"
+									onClick={() =>
+										openExternal(addServerLink(server))
+									}
+									size="icon-xl"
+									variant="outline"
+								/>
+							}
+						>
+							<HugeiconsIcon icon={AddSquareIcon} />
+						</TooltipTrigger>
+						<TooltipContent>
+							Add to your server list in Minecraft
+						</TooltipContent>
+					</Tooltip>
 					<SaveButton
 						id={server.id}
 						name={server.name}

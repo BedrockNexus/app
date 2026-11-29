@@ -9,6 +9,7 @@ import { AppShell } from '@/components/layout/app-shell'
 import type { ContentSection, ContentSort } from '@/lib/api/client'
 import type { ServerSort } from '@/lib/api/queries'
 import { BrowsePage } from '@/pages/browse'
+import { FriendsPage } from '@/pages/friends'
 import { InstalledPage } from '@/pages/installed'
 import { LibraryPage } from '@/pages/library'
 import { ProjectPage } from '@/pages/project'
@@ -140,6 +141,12 @@ const libraryRoute = createRoute({
 	component: LibraryPage,
 })
 
+const friendsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/friends',
+	component: FriendsPage,
+})
+
 const settingsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: '/settings',
@@ -154,6 +161,7 @@ const routeTree = rootRoute.addChildren([
 	serverRoute,
 	installedRoute,
 	libraryRoute,
+	friendsRoute,
 	settingsRoute,
 ])
 
