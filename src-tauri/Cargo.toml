@@ -1,6 +1,6 @@
 [package]
 name = "bedrocknexus-app"
-version = "0.1.0"
+version = "0.2.0"
 description = "BedrockNexus desktop app: browse, install and update Minecraft Bedrock add-ons and resource packs"
 authors = ["BedrockNexus"]
 license = "MIT"
