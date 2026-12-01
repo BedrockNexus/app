@@ -27,7 +27,8 @@ export default defineConfig({
 	build: {
 		// WebView2 on Windows is Chromium.
 		target: 'chrome120',
-		minify: process.env.TAURI_ENV_DEBUG ? false : 'esbuild',
+		// Vite 8 minifies with Oxc; esbuild is no longer bundled.
+		minify: process.env.TAURI_ENV_DEBUG ? false : 'oxc',
 		sourcemap: !!process.env.TAURI_ENV_DEBUG,
 	},
 })
