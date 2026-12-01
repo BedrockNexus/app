@@ -9,13 +9,13 @@ import { AppShell } from '@/components/layout/app-shell'
 import type { ContentSection, ContentSort } from '@/lib/api/client'
 import type { ServerSort } from '@/lib/api/queries'
 import { BrowsePage } from '@/pages/browse'
-import { FriendsPage } from '@/pages/friends'
-import { InstalledPage } from '@/pages/installed'
+import { HomePage } from '@/pages/home'
 import { LibraryPage } from '@/pages/library'
 import { ProjectPage } from '@/pages/project'
 import { ServerPage } from '@/pages/server'
 import { ServersPage } from '@/pages/servers'
 import { SettingsPage } from '@/pages/settings'
+import { VersionsPage } from '@/pages/versions'
 
 const SECTIONS: ContentSection[] = ['addons', 'resource-packs']
 const CONTENT_SORTS: ContentSort[] = [
@@ -53,12 +53,7 @@ const rootRoute = createRootRoute({ component: AppShell })
 const indexRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: '/',
-	beforeLoad: () => {
-		throw redirect({
-			to: '/browse/$section',
-			params: { section: 'addons' },
-		})
-	},
+	component: HomePage,
 })
 
 export const browseRoute = createRoute({
@@ -111,11 +106,13 @@ export const serversRoute = createRoute({
 			q?: unknown
 			sort?: unknown
 			category?: unknown
+			gameVersion?: unknown
 		} & SearchSchemaInput,
 	) => ({
 		q: typeof search.q === 'string' ? search.q : '',
 		sort: oneOf(search.sort, SERVER_SORTS, 'players'),
 		category: stringList(search.category),
+		gameVersion: stringList(search.gameVersion),
 	}),
 	component: ServersPage,
 })
@@ -129,22 +126,46 @@ export const serverRoute = createRoute({
 	component: ServerPage,
 })
 
+// The old Installed page is the Library's first tab now.
 const installedRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: '/installed',
-	component: InstalledPage,
+	beforeLoad: () => {
+		throw redirect({ to: '/library', search: { tab: 'installed' } })
+	},
 })
 
-const libraryRoute = createRoute({
+export type LibraryTab = 'installed' | 'updates' | 'saved'
+const LIBRARY_TABS: LibraryTab[] = ['installed', 'updates', 'saved']
+
+export const libraryRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: '/library',
+	validateSearch: (search: { tab?: unknown } & SearchSchemaInput) => ({
+		tab: oneOf(search.tab, LIBRARY_TABS, 'installed'),
+	}),
 	component: LibraryPage,
 })
 
+export type VersionsTab = 'installed' | 'more'
+const VERSIONS_TABS: VersionsTab[] = ['installed', 'more']
+
+export const versionsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/versions',
+	validateSearch: (search: { tab?: unknown } & SearchSchemaInput) => ({
+		tab: oneOf(search.tab, VERSIONS_TABS, 'installed'),
+	}),
+	component: VersionsPage,
+})
+
+// Friends open from the top bar now.
 const friendsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: '/friends',
-	component: FriendsPage,
+	beforeLoad: () => {
+		throw redirect({ to: '/' })
+	},
 })
 
 const settingsRoute = createRoute({
@@ -161,6 +182,7 @@ const routeTree = rootRoute.addChildren([
 	serverRoute,
 	installedRoute,
 	libraryRoute,
+	versionsRoute,
 	friendsRoute,
 	settingsRoute,
 ])

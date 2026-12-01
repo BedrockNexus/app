@@ -30,6 +30,7 @@ import {
 	TagChip,
 } from '@/components/detail/parts'
 import { Reviews } from '@/components/detail/reviews'
+import { useFriends } from '@/components/friends/friends-panel'
 import { Markdown } from '@/components/markdown'
 import { ProjectIcon } from '@/components/project-card'
 import { Button } from '@/components/ui/button'
@@ -39,7 +40,8 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { joinServer } from '@/lib/account'
+import { useViewer } from '@/hooks/use-account'
+import { useJoin, useSelectedVersion, useVersions } from '@/hooks/use-versions'
 import type { ServerDetail, ServerStatus } from '@/lib/api/client'
 import {
 	serverDetailQuery,
@@ -49,6 +51,7 @@ import {
 } from '@/lib/api/queries'
 import { formatRelative } from '@/lib/format'
 import { openExternal } from '@/lib/open'
+import { serverGame } from '@/pages/servers'
 import { type ServerTab, serverRoute } from '@/router'
 
 const DEFAULT_PORT = 19132
@@ -113,6 +116,36 @@ function AddressField({ server }: { server: ServerDetail }) {
 				Copy
 			</span>
 		</button>
+	)
+}
+
+/** Joins in the right version: a friend's there, or one the server lists. */
+function JoinButton({ server }: { server: ServerDetail }) {
+	const { join, labelFor } = useJoin()
+	const selected = useSelectedVersion()
+	const versions = useVersions()
+	const viewer = useViewer()
+	const friends = useFriends(Boolean(viewer.data))
+	const here = (friends.data ?? []).filter(
+		(friend) => friend.status.server?.id === server.id,
+	)
+	const game = serverGame(
+		server,
+		selected,
+		versions.data?.versions ?? [],
+		here,
+	)
+	const label = labelFor(game)
+	return (
+		<Button
+			disabled={join.isPending}
+			onClick={() => join.mutate({ server, game })}
+			size="xl"
+			variant={label === 'Join' ? 'default' : 'secondary'}
+		>
+			<HugeiconsIcon icon={PlayIcon} />
+			{label === 'Join' ? 'Join server' : label}
+		</Button>
 	)
 }
 
@@ -181,17 +214,7 @@ function Hero({
 
 				<div className="flex flex-wrap items-center gap-2.5">
 					<AddressField server={server} />
-					<Button
-						onClick={() =>
-							joinServer(server).catch((error) =>
-								toast.error(String(error)),
-							)
-						}
-						size="xl"
-					>
-						<HugeiconsIcon icon={PlayIcon} />
-						Join server
-					</Button>
+					<JoinButton server={server} />
 					<Tooltip>
 						<TooltipTrigger
 							render={

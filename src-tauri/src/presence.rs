@@ -16,6 +16,7 @@ use tokio::sync::Notify;
 
 use crate::account;
 use crate::error::{Error, Result};
+use crate::versions;
 
 /// How often the game process is checked; a change is sent right away.
 const CHECK_EVERY: Duration = Duration::from_secs(10);
@@ -23,8 +24,6 @@ const CHECK_EVERY: Duration = Duration::from_secs(10);
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
 /// The game takes a while to start after Join; keep the server meanwhile.
 const JOIN_GRACE: Duration = Duration::from_secs(180);
-/// Bedrock's executable, for both the Store (UWP) and Xbox app (GDK) builds.
-const GAME_PROCESS: &str = "Minecraft.Windows.exe";
 const DEFAULT_PORT: u16 = 19132;
 
 pub struct PresenceState {
@@ -37,8 +36,10 @@ pub struct PresenceState {
 struct Inner {
     /// The catalog ID of the server joined from the app, and when.
     joined: Option<(String, Instant)>,
-    /// What the API last accepted: playing, and the server.
-    sent: Option<(bool, Option<String>)>,
+    /// What the API last accepted: playing, the server, and the game version.
+    sent: Option<(bool, Option<String>, Option<String>)>,
+    /// Whether the game was running at the last check.
+    was_running: bool,
     last_beat: Option<Instant>,
     interval: Option<Duration>,
     session_token: Option<String>,
@@ -102,17 +103,28 @@ fn valid_host(host: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
 }
 
-/// Opens the game on a server and remembers it, so friends can join too.
-pub fn join_server(app: &AppHandle, server_id: &str, host: &str, port: u16) -> Result<()> {
+/// The link that joins a server, once its ID and address are checked.
+pub fn checked_link(server_id: &str, host: &str, port: u16) -> Result<String> {
     if server_id.is_empty() || server_id.len() > 64 || !valid_host(host) || port == 0 {
         return Err(Error::Other("That server address isn't valid.".into()));
     }
-    app.opener()
-        .open_url(connect_link(host, port), None::<&str>)
-        .map_err(|error| Error::Other(error.to_string()))?;
+    Ok(connect_link(host, port))
+}
+
+/// Remembers the server joined from the app, so friends can join too.
+pub fn remember_join(app: &AppHandle, server_id: &str) {
     let state = app.state::<PresenceState>();
     state.lock().joined = Some((server_id.to_string(), Instant::now()));
     state.wake.notify_one();
+}
+
+/// Opens the game that's running (or registered) on a server.
+pub fn join_server(app: &AppHandle, server_id: &str, host: &str, port: u16) -> Result<()> {
+    let link = checked_link(server_id, host, port)?;
+    app.opener()
+        .open_url(link, None::<&str>)
+        .map_err(|error| Error::Other(error.to_string()))?;
+    remember_join(app, server_id);
     Ok(())
 }
 
@@ -130,16 +142,39 @@ pub async fn run(app: AppHandle) {
             () = tokio::time::sleep(CHECK_EVERY) => {}
             () = state.wake.notified() => {}
         }
+        let (playing, game) = tauri::async_runtime::spawn_blocking({
+            let app = app.clone();
+            move || {
+                let playing = versions::system::game_running();
+                (
+                    playing,
+                    playing.then(|| versions::running_game(&app)).flatten(),
+                )
+            }
+        })
+        .await
+        .unwrap_or_default();
+        let stopped = {
+            let mut inner = state.lock();
+            let stopped = inner.was_running && !playing;
+            inner.was_running = playing;
+            stopped
+        };
+        if stopped {
+            // A version with its own worlds gives the main ones back.
+            let handle = app.clone();
+            tauri::async_runtime::spawn_blocking(move || versions::restore_main(&handle));
+            let _ = app.emit("game-stopped", ());
+        }
         if !account::has_session() {
             let mut inner = state.lock();
             inner.sent = None;
             inner.session_token = None;
             continue;
         }
-
-        let playing = tauri::async_runtime::spawn_blocking(game_running)
-            .await
-            .unwrap_or(false);
+        let game_key = game
+            .as_ref()
+            .map(|game| format!("{}:{}", game.edition.as_str(), game.version));
         let (server_id, due) = {
             let mut inner = state.lock();
             if !playing
@@ -155,7 +190,8 @@ pub async fn run(app: AppHandle) {
             } else {
                 None
             };
-            let changed = inner.sent.as_ref() != Some(&(playing, server_id.clone()));
+            let changed =
+                inner.sent.as_ref() != Some(&(playing, server_id.clone(), game_key.clone()));
             let interval = inner.interval.unwrap_or(DEFAULT_INTERVAL);
             let due = changed || inner.last_beat.is_none_or(|at| at.elapsed() >= interval);
             (server_id, due)
@@ -168,6 +204,10 @@ pub async fn run(app: AppHandle) {
             "sessionId": state.session_id,
             "playing": playing,
             "serverId": server_id,
+            "game": game.as_ref().map(|game| serde_json::json!({
+                "edition": game.edition.as_str(),
+                "version": game.version,
+            })),
         });
         let response = account::me_request(&app, "PUT", "/v1/me/presence", Some(body)).await;
         let mut inner = state.lock();
@@ -182,9 +222,12 @@ pub async fn run(app: AppHandle) {
         if let Some(ms) = data["intervalMs"].as_u64() {
             inner.interval = Some(Duration::from_millis(ms.clamp(15_000, 600_000)));
         }
-        let previous = inner.sent.replace((playing, server_id.clone()));
+        let previous = inner
+            .sent
+            .replace((playing, server_id.clone(), game_key.clone()));
         drop(inner);
-        if previous.as_ref() != Some(&(playing, server_id.clone())) {
+        if previous.as_ref().map(|(p, s, _)| (*p, s.clone())) != Some((playing, server_id.clone()))
+        {
             let _ = app.emit("presence-changed", PresenceEvent { playing, server_id });
         }
     }
@@ -197,51 +240,6 @@ pub async fn disconnect(app: &AppHandle) {
         let body = serde_json::json!({ "sessionToken": token });
         let _ = account::me_request(app, "POST", "/v1/me/presence/disconnect", Some(body)).await;
     }
-}
-
-#[cfg(windows)]
-fn game_running() -> bool {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-        TH32CS_SNAPPROCESS,
-    };
-
-    // SAFETY: the snapshot handle is checked and closed, and the entry is a
-    // plain struct sized as the API requires.
-    unsafe {
-        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snapshot == INVALID_HANDLE_VALUE {
-            return false;
-        }
-        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        let mut found = false;
-        if Process32FirstW(snapshot, &mut entry) != 0 {
-            loop {
-                let len = entry
-                    .szExeFile
-                    .iter()
-                    .position(|&unit| unit == 0)
-                    .unwrap_or(entry.szExeFile.len());
-                let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
-                if name.eq_ignore_ascii_case(GAME_PROCESS) {
-                    found = true;
-                    break;
-                }
-                if Process32NextW(snapshot, &mut entry) == 0 {
-                    break;
-                }
-            }
-        }
-        CloseHandle(snapshot);
-        found
-    }
-}
-
-#[cfg(not(windows))]
-fn game_running() -> bool {
-    false
 }
 
 #[cfg(test)]

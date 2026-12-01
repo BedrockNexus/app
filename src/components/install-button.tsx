@@ -33,6 +33,7 @@ export function InstallButton({
 	size = 'xl',
 	variant = 'default',
 	className,
+	versionId,
 }: {
 	section: ContentSection
 	id: string
@@ -44,8 +45,10 @@ export function InstallButton({
 	/** The main call to action is `default`; lists use `outline`. */
 	variant?: 'default' | 'outline'
 	className?: string
+	/** The game version to install into; the one picked next to Play by default. */
+	versionId?: string | null
 }) {
-	const install = useInstall()
+	const install = useInstall(versionId)
 	const progress = useInstallProgress(id)
 	const busy = install.isPending || progress !== null
 

@@ -34,9 +34,23 @@ thiserror = "2"
 # The session token lives in Windows Credential Manager, not on disk.
 keyring = { version = "3", features = ["windows-native"] }
 
-# Finds the running game for friends' status (presence.rs).
+# Finds the running game (presence.rs) and manages game versions (versions/).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows = { version = "0.62", features = [
+    "ApplicationModel",
+    "Foundation",
+    "Foundation_Collections",
+    "Management_Deployment",
+] }
 
 [dev-dependencies]
 tempfile = "3"

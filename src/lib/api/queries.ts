@@ -144,6 +144,7 @@ export function serverListQuery(filters: {
 	q: string
 	sort: ServerSort
 	category: string[]
+	gameVersion: string[]
 }) {
 	return infiniteQueryOptions({
 		queryKey: ['servers', filters],
@@ -160,6 +161,9 @@ export function serverListQuery(filters: {
 							sort: filters.sort,
 							category: filters.category.length
 								? filters.category
+								: undefined,
+							gameVersion: filters.gameVersion.length
+								? filters.gameVersion
 								: undefined,
 						},
 					},

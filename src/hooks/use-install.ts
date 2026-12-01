@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
+import { useSelectedVersion } from '@/hooks/use-versions'
 import {
 	type InstallProgress,
 	type InstallRequest,
@@ -47,15 +48,18 @@ export function useInstallProgress(id: string) {
 
 export const installedQueryKey = ['installed'] as const
 
-export function useInstall() {
+/** Installs into a game version; the one picked next to Play by default. */
+export function useInstall(versionId?: string | null) {
 	const queryClient = useQueryClient()
+	const selected = useSelectedVersion()
+	const target = versionId === undefined ? (selected?.id ?? null) : versionId
 	return useMutation({
 		mutationFn: async (request: InstallRequest) => {
 			if (!isTauri()) {
 				throw new Error('Installing works in the desktop app.')
 			}
 			ensureListening()
-			return installRelease(request)
+			return installRelease(request, target)
 		},
 		onSuccess: (result, request) => {
 			const kinds = new Set(result.packs.map((pack) => pack.kind))

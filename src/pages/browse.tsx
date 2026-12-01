@@ -1,10 +1,11 @@
+import { Download04Icon, StarIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
-import { useCallback } from 'react'
-import { FilterSelect } from '@/components/filter-select'
-import { PageHeader } from '@/components/page-header'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { SaveButton } from '@/components/account/save-button'
+import { DiscoverHeader } from '@/components/discover/discover-header'
+import { InstallButton } from '@/components/install-button'
 import { ProjectCard } from '@/components/project-card'
-import { SearchInput } from '@/components/search-input'
 import { Button } from '@/components/ui/button'
 import {
 	Empty,
@@ -13,12 +14,20 @@ import {
 	EmptyTitle,
 } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
-import { type ContentSort, SECTION_LABELS } from '@/lib/api/client'
+import { useViewer } from '@/hooks/use-account'
+import { useInstalledPacks } from '@/hooks/use-installed'
+import {
+	type ContentSection,
+	type ContentSort,
+	type ContentSummary,
+	SECTION_LABELS,
+} from '@/lib/api/client'
 import {
 	categoriesQuery,
 	contentListQuery,
-	gameVersionsQuery,
+	contentReleasesQuery,
 } from '@/lib/api/queries'
+import { formatCount } from '@/lib/format'
 import { browseRoute } from '@/router'
 
 const SORTS: { value: ContentSort; label: string }[] = [
@@ -29,11 +38,88 @@ const SORTS: { value: ContentSort; label: string }[] = [
 	{ value: 'rating', label: 'Top rated' },
 ]
 
-const DESCRIPTIONS = {
-	addons: 'Behavior and resource packs that change how the game plays.',
-	'resource-packs':
-		'Textures, sounds and interfaces from independent creators.',
-} as const
+/** The top trending pick, with a banner, ready to install. */
+function Featured({
+	section,
+	item,
+	installed,
+}: {
+	section: ContentSection
+	item: ContentSummary
+	installed: string | null
+}) {
+	const releases = useQuery(contentReleasesQuery(section, item.id))
+	const viewer = useViewer()
+	const release = releases.data?.[0]
+	return (
+		<section className="flex flex-wrap items-stretch overflow-hidden rounded-xl border bg-card">
+			<Link
+				className="relative min-h-44 flex-[1_1_320px] bg-stone"
+				params={{ section, id: item.id }}
+				to="/browse/$section/$id"
+			>
+				{item.bannerUrl ? (
+					<img
+						alt=""
+						className="absolute inset-0 size-full object-cover"
+						draggable={false}
+						src={item.bannerUrl}
+					/>
+				) : null}
+			</Link>
+			<div className="flex flex-[1_1_320px] flex-col justify-center gap-2.5 p-6">
+				<span className="font-mono text-[12px] text-highlight tracking-[0.06em]">
+					TRENDING THIS WEEK
+				</span>
+				<Link
+					className="font-bold font-display text-2xl leading-tight hover:text-primary"
+					params={{ section, id: item.id }}
+					to="/browse/$section/$id"
+				>
+					{item.name}
+				</Link>
+				<p className="line-clamp-2 text-muted-foreground">
+					{item.summary}
+				</p>
+				<span className="flex items-center gap-3 text-muted-foreground text-xs">
+					<span className="inline-flex items-center gap-1">
+						<HugeiconsIcon
+							className="size-3.5"
+							icon={Download04Icon}
+						/>
+						{formatCount(item.stats.downloads)} downloads
+					</span>
+					{item.stats.reviews > 0 ? (
+						<span className="inline-flex items-center gap-1">
+							<HugeiconsIcon
+								className="size-3.5"
+								icon={StarIcon}
+							/>
+							{item.stats.averageRating.toFixed(1)}
+						</span>
+					) : null}
+				</span>
+				<div className="mt-1 flex items-center gap-2">
+					<InstallButton
+						id={item.id}
+						installedVersion={installed}
+						name={item.name}
+						release={release}
+						section={section}
+						size="lg"
+					/>
+					{viewer.data ? (
+						<SaveButton
+							id={item.id}
+							name={item.name}
+							section={section}
+						/>
+					) : null}
+				</div>
+			</div>
+		</section>
+	)
+}
 
 export function BrowsePage() {
 	const { section } = browseRoute.useParams()
@@ -42,83 +128,51 @@ export function BrowsePage() {
 
 	const list = useInfiniteQuery(contentListQuery(section, search))
 	const categories = useQuery(categoriesQuery(section))
-	const versions = useQuery(gameVersionsQuery)
-
-	const setQuery = useCallback(
-		(q: string) => navigate({ search: (prev) => ({ ...prev, q }) }),
-		[navigate],
-	)
+	const installed = useInstalledPacks()
+	const installedVersion = (id: string) =>
+		installed.data?.find((pack) => pack.source?.id === id)?.source
+			?.version ?? null
 
 	const items = list.data?.pages.flatMap((page) => page.data) ?? []
+	const plain =
+		!search.q &&
+		search.sort === 'trending' &&
+		!search.category.length &&
+		!search.gameVersion.length
+	const featured = plain ? items.find((item) => item.bannerUrl) : undefined
+	const rest = featured ? items.filter((item) => item !== featured) : items
 
 	return (
 		<div>
-			<PageHeader
-				description={DESCRIPTIONS[section]}
-				title={SECTION_LABELS[section]}
-			>
-				<div className="flex flex-wrap items-center gap-2">
-					<SearchInput
-						onChange={setQuery}
-						placeholder={`Search ${SECTION_LABELS[section].toLowerCase()}…`}
-						value={search.q}
-					/>
-					<FilterSelect
-						className="h-10 w-44"
-						label="Sort"
-						onChange={(sort) =>
-							navigate({
-								search: (prev) => ({
-									...prev,
-									sort: sort ?? 'trending',
-								}),
-							})
-						}
-						options={SORTS}
-						value={search.sort}
-					/>
-					<FilterSelect
-						anyLabel="All categories"
-						className="h-10 w-48"
-						label="Category"
-						onChange={(category) =>
-							navigate({
-								search: (prev) => ({
-									...prev,
-									category: category ? [category] : [],
-								}),
-							})
-						}
-						options={(categories.data ?? []).map((category) => ({
-							value: category.slug,
-							label: category.name,
-						}))}
-						value={search.category[0] ?? null}
-					/>
-					<FilterSelect
-						anyLabel="Any version"
-						className="h-10 w-36"
-						label="Minecraft version"
-						onChange={(gameVersion) =>
-							navigate({
-								search: (prev) => ({
-									...prev,
-									gameVersion: gameVersion
-										? [gameVersion]
-										: [],
-								}),
-							})
-						}
-						options={(versions.data ?? []).map((version) => ({
-							value: version.version,
-							label: version.name,
-						}))}
-						value={search.gameVersion[0] ?? null}
-					/>
-				</div>
-			</PageHeader>
+			<DiscoverHeader
+				categories={categories.data ?? []}
+				category={search.category[0] ?? null}
+				gameVersion={search.gameVersion[0] ?? null}
+				onCategory={(category) =>
+					navigate({
+						search: (prev) => ({
+							...prev,
+							category: category ? [category] : [],
+						}),
+					})
+				}
+				onGameVersion={(gameVersion) =>
+					navigate({
+						search: (prev) => ({
+							...prev,
+							gameVersion: gameVersion ? [gameVersion] : [],
+						}),
+					})
+				}
+				onSort={(sort) =>
+					navigate({ search: (prev) => ({ ...prev, sort }) })
+				}
+				sort={search.sort}
+				sorts={SORTS}
+				tab={section}
+			/>
 
-			<div className="px-8 py-6">
+			<div className="flex flex-col gap-5 px-8 pb-10">
 				{list.isPending ? (
 					<div className="grid gap-3 xl:grid-cols-2">
 						{Array.from({ length: 8 }, (_, index) => (
@@ -153,10 +207,20 @@ export function BrowsePage() {
 						</EmptyHeader>
 					</Empty>
 				) : (
-					<div className="flex flex-col gap-6">
+					<>
+						{featured ? (
+							<Featured
+								installed={installedVersion(featured.id)}
+								item={featured}
+								section={section}
+							/>
+						) : null}
 						<div className="grid gap-3 xl:grid-cols-2">
-							{items.map((item) => (
+							{rest.map((item) => (
 								<ProjectCard
+									installed={
+										installedVersion(item.id) !== null
+									}
 									item={item}
 									key={item.id}
 									section={section}
@@ -175,7 +239,7 @@ export function BrowsePage() {
 									: 'Load more'}
 							</Button>
 						) : null}
-					</div>
+					</>
 				)}
 			</div>
 		</div>

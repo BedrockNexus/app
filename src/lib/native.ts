@@ -23,6 +23,10 @@ export interface InstalledPack {
 	icon: string | null
 	/** Set when this app installed the pack. */
 	source: InstallSource | null
+	/** Resource packs: on for every world. Null when it can't be told. */
+	global: boolean | null
+	/** How many worlds use it. Null when it can't be told. */
+	worlds: number | null
 }
 
 export interface InstallSource {
@@ -58,16 +62,28 @@ export function findMinecraft() {
 	return invoke<MinecraftLocation[]>('find_minecraft')
 }
 
-export function listInstalled() {
-	return invoke<InstalledPack[]>('list_installed')
+/** `versionId` picks a game version's packs; null means the default folder. */
+export function listInstalled(versionId: string | null) {
+	return invoke<InstalledPack[]>('list_installed', { versionId })
 }
 
-export function installRelease(request: InstallRequest) {
-	return invoke<InstallResult>('install_release', { request })
+export function installRelease(
+	request: InstallRequest,
+	versionId: string | null,
+) {
+	return invoke<InstallResult>('install_release', { request, versionId })
 }
 
-export function uninstallPack(path: string) {
-	return invoke<void>('uninstall_pack', { path })
+export function uninstallPack(path: string, versionId: string | null) {
+	return invoke<void>('uninstall_pack', { path, versionId })
+}
+
+export function setPackGlobal(
+	path: string,
+	on: boolean,
+	versionId: string | null,
+) {
+	return invoke<void>('set_pack_global', { path, on, versionId })
 }
 
 export function revealPath(path: string) {

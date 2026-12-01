@@ -1,4 +1,8 @@
-import { Download04Icon, UserGroupIcon } from '@hugeicons/core-free-icons'
+import {
+	Download04Icon,
+	Tick02Icon,
+	UserGroupIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link } from '@tanstack/react-router'
 import type { ContentSection, ContentSummary } from '@/lib/api/client'
@@ -39,9 +43,12 @@ export function ProjectIcon({
 export function ProjectCard({
 	section,
 	item,
+	installed = false,
 }: {
 	section: ContentSection
 	item: ContentSummary
+	/** Installed in the version picked next to Play. */
+	installed?: boolean
 }) {
 	const categories = item.categories.slice(0, 2)
 	return (
@@ -90,6 +97,15 @@ export function ProjectCard({
 							{category.name}
 						</span>
 					))}
+					{installed ? (
+						<span className="ml-auto inline-flex items-center gap-1 font-semibold text-online">
+							<HugeiconsIcon
+								className="size-3.5"
+								icon={Tick02Icon}
+							/>
+							Installed
+						</span>
+					) : null}
 				</div>
 			</div>
 		</Link>

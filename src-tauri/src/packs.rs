@@ -103,6 +103,10 @@ pub struct InstalledPack {
     pub path: PathBuf,
     pub icon: Option<String>,
     pub source: Option<InstallSource>,
+    /// Resource packs only: on for every world (the game's global packs).
+    pub global: Option<bool>,
+    /// Behavior and resource packs: how many worlds turn it on.
+    pub worlds: Option<usize>,
 }
 
 /// Packs often name themselves with Minecraft colour codes (§a) and
@@ -148,6 +152,9 @@ pub fn read_manifest(dir: &Path) -> Option<Manifest> {
 /// Every pack folder in the given com.mojang folders, newest name first.
 pub fn list(com_mojang: &Path, records: &Records) -> Vec<InstalledPack> {
     let mut packs = Vec::new();
+    let users = user_dirs(com_mojang);
+    let global = global_ids(&users);
+    let in_worlds = world_pack_counts(&users);
     for (folder, default_kind) in crate::minecraft::PACK_DIRS {
         let Ok(entries) = std::fs::read_dir(com_mojang.join(folder)) else {
             continue;
@@ -162,11 +169,16 @@ pub fn list(com_mojang: &Path, records: &Records) -> Vec<InstalledPack> {
             };
             let folder_name = entry.file_name().to_string_lossy().to_string();
             let uuid = manifest.uuid();
+            let kind = manifest.kind().unwrap_or(*default_kind);
             packs.push(InstalledPack {
+                global: (kind == PackKind::Resource && !users.is_empty())
+                    .then(|| global.contains(&uuid)),
+                worlds: (kind != PackKind::Skin && !users.is_empty())
+                    .then(|| in_worlds.get(&uuid).copied().unwrap_or(0)),
                 version: manifest.version(),
                 name: display_text(&manifest.header.name, &folder_name),
                 description: display_text(&manifest.header.description, ""),
-                kind: manifest.kind().unwrap_or(*default_kind),
+                kind,
                 icon: read_icon(&dir),
                 source: records.source_for(&uuid).cloned(),
                 path: dir,
@@ -176,6 +188,115 @@ pub fn list(com_mojang: &Path, records: &Records) -> Vec<InstalledPack> {
     }
     packs.sort_by_key(|pack| pack.name.to_lowercase());
     packs
+}
+
+/// Each player's com.mojang, beside the shared one packs install into
+/// (GDK: `<root>/Users/<id>/games/com.mojang`). Empty for other layouts.
+fn user_dirs(com_mojang: &Path) -> Vec<PathBuf> {
+    let Some(users) = com_mojang
+        .ancestors()
+        .nth(3)
+        .filter(|users| users.file_name().is_some_and(|name| name == "Users"))
+    else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(users) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_name() != "Shared")
+        .map(|entry| entry.path().join("games").join("com.mojang"))
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+fn global_file(user: &Path) -> PathBuf {
+    user.join("minecraftpe").join("global_resource_packs.json")
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct PackRef {
+    pack_id: String,
+    #[serde(flatten)]
+    rest: serde_json::Map<String, serde_json::Value>,
+}
+
+fn read_refs(path: &Path) -> Vec<PackRef> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| json5::from_str(text.trim_start_matches('\u{feff}')).ok())
+        .unwrap_or_default()
+}
+
+fn global_ids(users: &[PathBuf]) -> std::collections::HashSet<String> {
+    users
+        .iter()
+        .flat_map(|user| read_refs(&global_file(user)))
+        .map(|pack| pack.pack_id.trim().to_lowercase())
+        .collect()
+}
+
+/// How many worlds list each pack in their world_*_packs.json.
+fn world_pack_counts(users: &[PathBuf]) -> std::collections::HashMap<String, usize> {
+    let mut counts = std::collections::HashMap::new();
+    for user in users {
+        let Ok(worlds) = std::fs::read_dir(user.join("minecraftWorlds")) else {
+            continue;
+        };
+        for world in worlds.flatten() {
+            let mut seen = std::collections::HashSet::new();
+            for file in ["world_behavior_packs.json", "world_resource_packs.json"] {
+                for pack in read_refs(&world.path().join(file)) {
+                    seen.insert(pack.pack_id.trim().to_lowercase());
+                }
+            }
+            for id in seen {
+                *counts.entry(id).or_insert(0) += 1;
+            }
+        }
+    }
+    counts
+}
+
+/// Turns a resource pack on or off for every world, for every player.
+pub fn set_global(com_mojang: &Path, pack_dir: &Path, on: bool) -> crate::error::Result<()> {
+    let manifest = read_manifest(pack_dir).ok_or(crate::error::Error::NotAPack)?;
+    let uuid = manifest.uuid();
+    let version: Vec<serde_json::Value> = match &manifest.header.version {
+        serde_json::Value::Array(parts) => parts.clone(),
+        _ => vec![1.into(), 0.into(), 0.into()],
+    };
+    let users = user_dirs(com_mojang);
+    if users.is_empty() {
+        return Err(crate::error::Error::Other(
+            "Open this version of Minecraft once first, then try again.".into(),
+        ));
+    }
+    for user in users {
+        let path = global_file(&user);
+        let mut refs = read_refs(&path);
+        refs.retain(|pack| pack.pack_id.trim().to_lowercase() != uuid);
+        if on {
+            let mut rest = serde_json::Map::new();
+            rest.insert("version".into(), serde_json::Value::Array(version.clone()));
+            // The game lists global packs highest priority first.
+            refs.insert(
+                0,
+                PackRef {
+                    pack_id: uuid.clone(),
+                    rest,
+                },
+            );
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let text = serde_json::to_string_pretty(&refs)
+            .map_err(|error| crate::error::Error::Other(error.to_string()))?;
+        std::fs::write(&path, text)?;
+    }
+    Ok(())
 }
 
 /// True when `path` is a direct child of one of com.mojang's pack folders.
@@ -214,6 +335,51 @@ mod tests {
         assert_eq!(manifest.version(), "1.2.3");
         assert_eq!(manifest.kind(), Some(PackKind::Behavior));
         assert_eq!(display_text(&manifest.header.name, "x"), "Cool Pack");
+    }
+
+    #[test]
+    fn toggles_global_packs_and_counts_worlds() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let shared = root.join("Users/Shared/games/com.mojang");
+        let pack = shared.join("resource_packs/soft");
+        std::fs::create_dir_all(&pack).unwrap();
+        std::fs::write(
+            pack.join("manifest.json"),
+            r#"{"header":{"name":"Soft","uuid":"AAAA","version":[1,9,0]},"modules":[{"type":"resources"}]}"#,
+        )
+        .unwrap();
+        let user = root.join("Users/123/games/com.mojang");
+        let world = user.join("minecraftWorlds/w1");
+        std::fs::create_dir_all(&world).unwrap();
+        std::fs::write(
+            world.join("world_resource_packs.json"),
+            r#"[{"pack_id":"aaaa","version":[1,9,0]}]"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(user.join("minecraftpe")).unwrap();
+        std::fs::write(
+            user.join("minecraftpe/global_resource_packs.json"),
+            r#"[{"pack_id":"bbbb","subpack":"x","version":[1,0,0]}]"#,
+        )
+        .unwrap();
+
+        let records = Records::default();
+        let listed = list(&shared, &records);
+        assert_eq!(listed[0].global, Some(false));
+        assert_eq!(listed[0].worlds, Some(1));
+
+        set_global(&shared, &pack, true).unwrap();
+        assert_eq!(list(&shared, &records)[0].global, Some(true));
+        let text =
+            std::fs::read_to_string(user.join("minecraftpe/global_resource_packs.json")).unwrap();
+        assert!(
+            text.contains(r#""subpack": "x""#),
+            "keeps other packs: {text}"
+        );
+
+        set_global(&shared, &pack, false).unwrap();
+        assert_eq!(list(&shared, &records)[0].global, Some(false));
     }
 
     #[test]

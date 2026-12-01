@@ -139,6 +139,8 @@ export interface FriendStatus {
 	/** The game is running on their PC. */
 	playing: boolean
 	lastOnlineAt: string | null
+	/** The game version they're playing, while they play. */
+	game: { edition: 'release' | 'preview'; version: string } | null
 	/** The server they joined from the app, if they share it. */
 	server: FriendServer | null
 }

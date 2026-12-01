@@ -5,6 +5,7 @@ mod minecraft;
 mod packs;
 mod presence;
 mod records;
+pub mod versions;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -29,10 +30,13 @@ fn find_minecraft() -> Vec<minecraft::Location> {
 }
 
 #[tauri::command]
-async fn list_installed(app: AppHandle) -> Result<Vec<packs::InstalledPack>> {
+async fn list_installed(
+    app: AppHandle,
+    version_id: Option<String>,
+) -> Result<Vec<packs::InstalledPack>> {
     let data_dir = data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let Ok(com_mojang) = minecraft::primary() else {
+        let Ok(com_mojang) = versions::com_mojang(&app, version_id.as_deref()) else {
             return Ok(Vec::new());
         };
         let records = Records::load(&data_dir);
@@ -47,9 +51,11 @@ async fn install_release(
     app: AppHandle,
     lock: State<'_, InstallLock>,
     request: InstallRequest,
+    version_id: Option<String>,
 ) -> Result<InstallResult> {
     install::check_url(&request.download_url)?;
-    let com_mojang = minecraft::primary()?;
+    let com_mojang = versions::com_mojang(&app, version_id.as_deref())?;
+    std::fs::create_dir_all(&com_mojang)?;
     let data_dir = data_dir(&app)?;
     let work = app.path().app_cache_dir()?.join("installs").join(format!(
         "{}-{}",
@@ -110,8 +116,13 @@ async fn install_release(
 }
 
 #[tauri::command]
-fn uninstall_pack(app: AppHandle, lock: State<'_, InstallLock>, path: PathBuf) -> Result<()> {
-    let com_mojang = minecraft::primary()?;
+fn uninstall_pack(
+    app: AppHandle,
+    lock: State<'_, InstallLock>,
+    path: PathBuf,
+    version_id: Option<String>,
+) -> Result<()> {
+    let com_mojang = versions::com_mojang(&app, version_id.as_deref())?;
     if !packs::is_pack_dir(&com_mojang, &path) {
         return Err(Error::NotAPack);
     }
@@ -130,21 +141,48 @@ fn uninstall_pack(app: AppHandle, lock: State<'_, InstallLock>, path: PathBuf) -
     Ok(())
 }
 
+/// Turns a resource pack on or off for every world in a version.
+#[tauri::command]
+fn set_pack_global(
+    app: AppHandle,
+    lock: State<'_, InstallLock>,
+    path: PathBuf,
+    on: bool,
+    version_id: Option<String>,
+) -> Result<()> {
+    if versions::system::game_running() {
+        return Err(Error::Other(
+            "Close Minecraft first; it rewrites this list while it runs.".into(),
+        ));
+    }
+    let com_mojang = versions::com_mojang(&app, version_id.as_deref())?;
+    if !packs::is_pack_dir(&com_mojang, &path) {
+        return Err(Error::NotAPack);
+    }
+    let _guard = lock
+        .0
+        .lock()
+        .map_err(|_| Error::Other("Install lock poisoned".into()))?;
+    packs::set_global(&com_mojang, &path, on)
+}
+
 /// Opens a com.mojang folder, or shows a pack folder in Explorer.
 #[tauri::command]
 fn reveal_path(app: AppHandle, path: PathBuf) -> Result<()> {
-    let known = minecraft::locations();
+    let mut roots: Vec<PathBuf> = minecraft::locations()
+        .into_iter()
+        .map(|location| location.com_mojang)
+        .collect();
+    roots.extend(versions::managed_roots(&app));
+    for edition in versions::catalog::Edition::ALL {
+        roots.extend(versions::data::game_root(edition));
+    }
     let canonical = path.canonicalize()?;
-    let is_root = known.iter().any(|location| {
-        location
-            .com_mojang
-            .canonicalize()
-            .is_ok_and(|root| root == canonical)
-    });
-    let inside = known.iter().any(|location| {
-        location
-            .com_mojang
-            .canonicalize()
+    let is_root = roots
+        .iter()
+        .any(|root| root.canonicalize().is_ok_and(|root| root == canonical));
+    let inside = roots.iter().any(|root| {
+        root.canonicalize()
             .is_ok_and(|root| canonical.starts_with(&root))
     });
     if !inside {
@@ -209,6 +247,97 @@ fn presence_refresh(app: AppHandle) {
     presence::refresh(&app);
 }
 
+#[tauri::command]
+fn versions_overview(app: AppHandle) -> Result<versions::Overview> {
+    versions::overview(&app)
+}
+
+#[tauri::command]
+async fn versions_available(
+    app: AppHandle,
+    refresh: Option<bool>,
+) -> Result<Vec<versions::catalog::AvailableVersion>> {
+    versions::available(&app, refresh.unwrap_or(false)).await
+}
+
+#[tauri::command]
+fn versions_installing(app: AppHandle) -> Vec<String> {
+    versions::installing(&app)
+}
+
+#[tauri::command]
+async fn version_install(app: AppHandle, id: String) -> Result<versions::InstalledVersion> {
+    versions::install(app, id).await
+}
+
+#[tauri::command]
+fn version_install_cancel(app: AppHandle, id: String) {
+    versions::cancel_install(&app, &id);
+}
+
+#[tauri::command]
+async fn version_launch(app: AppHandle, id: String) -> Result<()> {
+    versions::launch(&app, &id, None).await?;
+    presence::refresh(&app);
+    Ok(())
+}
+
+/// Opens a version and joins a server in it (for "Switch & join").
+#[tauri::command]
+async fn version_join(
+    app: AppHandle,
+    id: String,
+    server_id: String,
+    host: String,
+    port: u16,
+) -> Result<()> {
+    let link = presence::checked_link(&server_id, &host, port)?;
+    versions::launch(&app, &id, Some(link)).await?;
+    presence::remember_join(&app, &server_id);
+    Ok(())
+}
+
+#[tauri::command]
+async fn version_uninstall(app: AppHandle, id: String, delete_worlds: bool) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || versions::uninstall(&app, &id, delete_worlds))
+        .await
+        .map_err(|error| Error::Other(error.to_string()))?
+}
+
+#[tauri::command]
+fn version_set_default(app: AppHandle, id: String) -> Result<()> {
+    versions::set_default(&app, &id)
+}
+
+#[tauri::command]
+fn version_set_own_data(app: AppHandle, id: String, own: bool) -> Result<()> {
+    versions::set_own_data(&app, &id, own)
+}
+
+#[tauri::command]
+async fn version_copy_worlds(app: AppHandle, from: String, to: String) -> Result<usize> {
+    tauri::async_runtime::spawn_blocking(move || versions::copy_worlds(&app, &from, &to))
+        .await
+        .map_err(|error| Error::Other(error.to_string()))?
+}
+
+#[tauri::command]
+async fn version_backup_worlds(app: AppHandle, id: String) -> Result<String> {
+    tauri::async_runtime::spawn_blocking(move || versions::backup_worlds(&app, &id))
+        .await
+        .map_err(|error| Error::Other(error.to_string()))?
+}
+
+#[tauri::command]
+fn version_open_data(app: AppHandle, id: String) -> Result<()> {
+    versions::open_data(&app, &id)
+}
+
+#[tauri::command]
+fn versions_open_folder(app: AppHandle) -> Result<()> {
+    versions::open_versions_folder(&app)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -216,7 +345,10 @@ pub fn run() {
         .manage(InstallLock::default())
         .manage(account::AccountState::default())
         .manage(presence::PresenceState::default())
+        .manage(versions::VersionsState::default())
         .setup(|app| {
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn_blocking(move || versions::restore_main(&handle));
             tauri::async_runtime::spawn(presence::run(app.handle().clone()));
             Ok(())
         })
@@ -233,6 +365,21 @@ pub fn run() {
             me_request,
             join_server,
             presence_refresh,
+            set_pack_global,
+            versions_overview,
+            versions_available,
+            versions_installing,
+            version_install,
+            version_install_cancel,
+            version_launch,
+            version_join,
+            version_uninstall,
+            version_set_default,
+            version_set_own_data,
+            version_copy_worlds,
+            version_backup_worlds,
+            version_open_data,
+            versions_open_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while building BedrockNexus")
