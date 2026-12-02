@@ -94,7 +94,7 @@ function ServerCard({
 	const label = labelFor(game)
 	const online = server.status.online
 	return (
-		<article className="flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4">
+		<article className="flex flex-wrap items-center gap-4 rounded-lg border bg-card p-4">
 			<Link params={{ id: server.id }} to="/servers/$id">
 				<ProjectIcon
 					className="size-14 text-xl"

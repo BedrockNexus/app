@@ -526,7 +526,7 @@ function PacksTab({
 		: null
 
 	return (
-		<div className="overflow-hidden rounded-xl border bg-card">
+		<div className="overflow-hidden rounded-lg border bg-card">
 			{list.map((pack, index) => {
 				const update = updateFor(pack)
 				const listing = lookup.data?.find(
@@ -706,7 +706,7 @@ function SavedTab({ version }: { version: VersionInfo | null }) {
 	}
 	return (
 		<div className="flex flex-col gap-4">
-			<div className="overflow-hidden rounded-xl border bg-card">
+			<div className="overflow-hidden rounded-lg border bg-card">
 				{items.map((item, index) => {
 					const installedVersion =
 						installed.data?.find(

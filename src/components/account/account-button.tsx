@@ -50,7 +50,7 @@ export function AccountButton() {
 					onClick={() => setSigningIn(true)}
 					type="button"
 				>
-					<span className="grid size-9 shrink-0 place-items-center rounded-full bg-secondary text-muted-foreground">
+					<span className="grid size-9 shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground">
 						<HugeiconsIcon className="size-5" icon={Login03Icon} />
 					</span>
 					<span className="flex min-w-0 flex-col">
@@ -79,7 +79,7 @@ export function AccountButton() {
 			<DropdownMenuTrigger className={CARD_CLASS}>
 				<span className="relative shrink-0">
 					<ProjectIcon
-						className="size-9 rounded-full text-sm"
+						className="size-9 rounded-md text-sm"
 						name={user.name}
 						src={user.imageUrl}
 					/>

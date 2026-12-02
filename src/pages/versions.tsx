@@ -324,7 +324,7 @@ function InstalledCard({
 	return (
 		<article
 			className={cn(
-				'flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4',
+				'flex flex-wrap items-center gap-4 rounded-lg border bg-card p-4',
 				version.isDefault && 'border-primary/30',
 			)}
 		>
@@ -631,7 +631,7 @@ function GetMore({ overview }: { overview: VersionsOverview }) {
 					</Button>
 				</Empty>
 			) : (
-				<div className="overflow-hidden rounded-xl border bg-card">
+				<div className="overflow-hidden rounded-lg border bg-card">
 					{list.map((entry, index) => (
 						<AvailableRow
 							blocked={!owned(entry.edition) || busy}
@@ -658,7 +658,7 @@ function SideCard({
 	children: React.ReactNode
 }) {
 	return (
-		<section className="flex flex-col gap-2.5 rounded-xl border bg-card p-4">
+		<section className="flex flex-col gap-2.5 rounded-lg border bg-card p-4">
 			<div className="flex items-baseline justify-between">
 				<h2 className="font-display font-semibold text-base">
 					{title}

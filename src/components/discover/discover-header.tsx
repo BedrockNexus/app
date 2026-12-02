@@ -68,7 +68,7 @@ export function Chip({
 		<button
 			aria-pressed={pressed}
 			className={cn(
-				'h-[34px] rounded-full border px-3.5 font-medium text-[13px] transition-colors',
+				'h-[34px] rounded-md border px-3.5 font-medium text-[13px] transition-colors',
 				pressed
 					? 'border-primary bg-primary text-primary-foreground'
 					: 'border-input bg-card text-secondary-foreground hover:border-muted-foreground',
@@ -146,7 +146,7 @@ export function DiscoverHeader<Sort extends string>({
 				{categories.length > 6 ? (
 					<FilterSelect
 						anyLabel="More"
-						className="h-[34px] w-36 rounded-full"
+						className="h-[34px] w-36 rounded-md"
 						label="More categories"
 						onChange={onCategory}
 						options={categories.slice(6).map((item) => ({

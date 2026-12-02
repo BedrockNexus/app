@@ -52,7 +52,7 @@ function Featured({
 	const viewer = useViewer()
 	const release = releases.data?.[0]
 	return (
-		<section className="flex flex-wrap items-stretch overflow-hidden rounded-xl border bg-card">
+		<section className="flex flex-wrap items-stretch overflow-hidden rounded-lg border bg-card">
 			<Link
 				className="relative min-h-44 flex-[1_1_320px] bg-stone"
 				params={{ section, id: item.id }}

@@ -75,10 +75,10 @@ function PlayHero() {
 	const running = versions.data?.running
 
 	const hero =
-		'relative flex flex-wrap items-end gap-7 rounded-xl border bg-card p-8 [background-image:repeating-linear-gradient(0deg,rgba(255,255,255,0.025)_0_2px,transparent_2px_32px),repeating-linear-gradient(90deg,rgba(255,255,255,0.025)_0_2px,transparent_2px_32px)]'
+		'relative flex flex-wrap items-end gap-7 rounded-lg border bg-card p-8 [background-image:repeating-linear-gradient(0deg,rgba(255,255,255,0.025)_0_2px,transparent_2px_32px),repeating-linear-gradient(90deg,rgba(255,255,255,0.025)_0_2px,transparent_2px_32px)]'
 
 	if (isTauri() && versions.isPending) {
-		return <Skeleton className="h-60 rounded-xl" />
+		return <Skeleton className="h-60 rounded-lg" />
 	}
 	if (!selected) {
 		return (
