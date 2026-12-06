@@ -31,6 +31,15 @@ jobs:
     timeout-minutes: 60
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      # Public Sentry DSN (bedrocknexus-app), built into the web app and the
+      # Rust side. Without the repository variable nothing is reported.
+      VITE_SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      # Uploads the web app's source maps (vite.config.ts) and the Rust PDB
+      # below. Optional: without the secret both are skipped.
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      SENTRY_ORG: amblydia
+      SENTRY_PROJECT: bedrocknexus-app
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -89,3 +98,12 @@ jobs:
             Windows may warn that the app is unrecognised; choose **More info → Run anyway**.
           releaseDraft: true
           prerelease: false
+
+      # Lets Sentry symbolicate Rust panics from this release.
+      - name: Upload debug symbols to Sentry
+        if: env.SENTRY_AUTH_TOKEN != ''
+        shell: bash
+        run: >-
+          bunx @sentry/cli@4.4.0 debug-files upload --include-sources
+          src-tauri/target/release/bedrocknexus-app.exe
+          src-tauri/target/release/bedrocknexus_app.pdb

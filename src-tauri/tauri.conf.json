@@ -25,7 +25,7 @@
 		"security": {
 			"csp": {
 				"default-src": "'self'",
-				"connect-src": "'self' ipc: http://ipc.localhost https://api.bedrocknexus.com",
+				"connect-src": "'self' ipc: http://ipc.localhost https://api.bedrocknexus.com https://o4512550676332544.ingest.us.sentry.io",
 				"img-src": "'self' data: https:",
 				"style-src": "'self' 'unsafe-inline'",
 				"font-src": "'self'",
@@ -33,7 +33,7 @@
 			},
 			"devCsp": {
 				"default-src": "'self'",
-				"connect-src": "'self' ipc: http://ipc.localhost ws://127.0.0.1:1420 https://api.bedrocknexus.com http://127.0.0.1:3001",
+				"connect-src": "'self' ipc: http://ipc.localhost ws://127.0.0.1:1420 https://api.bedrocknexus.com http://127.0.0.1:3001 https://o4512550676332544.ingest.us.sentry.io",
 				"img-src": "'self' data: https: http://127.0.0.1:*",
 				"style-src": "'self' 'unsafe-inline'",
 				"font-src": "'self'",

@@ -5,6 +5,7 @@ mod minecraft;
 mod packs;
 mod presence;
 mod records;
+pub mod telemetry;
 pub mod versions;
 
 use std::path::{Path, PathBuf};

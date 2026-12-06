@@ -5,6 +5,9 @@ use bedrocknexus_app_lib::versions::job;
 use std::path::Path;
 
 fn main() {
+    // Before anything else, so panics anywhere below are reported.
+    let _sentry = bedrocknexus_app_lib::telemetry::init();
+
     // The version installer runs this exe again for two small jobs; see
     // versions/job.rs. Neither opens a window.
     let args: Vec<String> = std::env::args().collect();
