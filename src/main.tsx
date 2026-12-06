@@ -18,6 +18,8 @@ init({
 	dsn: import.meta.env.VITE_SENTRY_DSN,
 	release: `bedrocknexus-app@${__APP_VERSION__}`,
 	environment: import.meta.env.DEV ? 'development' : 'production',
+	// No IP addresses, user details or cookies (see the Hub privacy policy).
+	dataCollection: { userInfo: false, cookies: false },
 	integrations: [
 		tanstackRouterBrowserTracingIntegration(router),
 		replayIntegration(),
