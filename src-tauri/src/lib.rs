@@ -5,6 +5,7 @@ mod minecraft;
 mod packs;
 mod presence;
 mod records;
+mod servers;
 pub mod telemetry;
 pub mod versions;
 
@@ -175,6 +176,7 @@ fn reveal_path(app: AppHandle, path: PathBuf) -> Result<()> {
         .map(|location| location.com_mojang)
         .collect();
     roots.extend(versions::managed_roots(&app));
+    roots.extend(servers::managed_roots(&app));
     for edition in versions::catalog::Edition::ALL {
         roots.extend(versions::data::game_root(edition));
     }
@@ -415,6 +417,119 @@ async fn setup_log_read(
     blocking(move || versions::read_log(&app, &id, &name)).await
 }
 
+/// Opens a version and joins a server running on this PC.
+#[tauri::command]
+async fn version_join_local(app: AppHandle, id: String, port: u16) -> Result<()> {
+    if port < 1024 {
+        return Err(Error::Other("That port isn't valid.".into()));
+    }
+    versions::launch(&app, &id, Some(presence::connect_link("127.0.0.1", port))).await?;
+    presence::refresh(&app);
+    Ok(())
+}
+
+/// This PC's address on the local network, for friends on the same Wi-Fi.
+/// Connecting a UDP socket sends nothing; it only picks the route.
+#[tauri::command]
+fn local_ip() -> Option<String> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    socket.local_addr().ok().map(|address| address.ip().to_string())
+}
+
+#[tauri::command]
+fn servers_list(app: AppHandle) -> Result<Vec<servers::ServerInfo>> {
+    servers::list(&app)
+}
+
+#[tauri::command]
+fn server_get(app: AppHandle, id: String) -> Result<servers::ServerInfo> {
+    servers::get(&app, &id)
+}
+
+#[tauri::command]
+async fn server_latest(app: AppHandle) -> Result<servers::bds::Latest> {
+    servers::latest(&app).await
+}
+
+/// The server build that matches a game version, if Mojang still has it.
+#[tauri::command]
+async fn server_find_version(
+    edition: versions::catalog::Edition,
+    version: String,
+) -> Result<Option<String>> {
+    servers::bds::find(edition, &version).await
+}
+
+#[tauri::command]
+async fn server_create(
+    app: AppHandle,
+    create_id: String,
+    request: servers::CreateRequest,
+) -> Result<servers::ServerInfo> {
+    servers::create(app, create_id, request).await
+}
+
+#[tauri::command]
+async fn server_start(app: AppHandle, id: String) -> Result<()> {
+    servers::start(app, &id).await
+}
+
+#[tauri::command]
+async fn server_stop(app: AppHandle, id: String) -> Result<()> {
+    servers::stop(&app, &id).await
+}
+
+#[tauri::command]
+async fn server_command(app: AppHandle, id: String, line: String) -> Result<()> {
+    servers::command(&app, &id, &line).await
+}
+
+#[tauri::command]
+fn server_console(app: AppHandle, id: String) -> Vec<servers::LogLine> {
+    servers::console(&app, &id)
+}
+
+#[tauri::command]
+fn server_settings(app: AppHandle, id: String) -> Result<Vec<(String, String)>> {
+    servers::settings(&app, &id)
+}
+
+#[tauri::command]
+fn server_set_settings(app: AppHandle, id: String, changes: Vec<(String, String)>) -> Result<()> {
+    servers::set_settings(&app, &id, changes)
+}
+
+#[tauri::command]
+fn server_open_folder(app: AppHandle, id: String) -> Result<()> {
+    servers::open_folder(&app, &id)
+}
+
+#[tauri::command]
+async fn server_delete(app: AppHandle, id: String) -> Result<()> {
+    blocking(move || servers::delete(&app, &id)).await
+}
+
+#[tauri::command]
+fn server_backups(app: AppHandle, id: String) -> Result<Vec<servers::Backup>> {
+    servers::backups(&app, &id)
+}
+
+#[tauri::command]
+async fn server_backup(app: AppHandle, id: String) -> Result<String> {
+    blocking(move || servers::backup(&app, &id)).await
+}
+
+#[tauri::command]
+async fn server_restore(app: AppHandle, id: String, name: String) -> Result<()> {
+    blocking(move || servers::restore(&app, &id, &name)).await
+}
+
+#[tauri::command]
+fn server_delete_backup(app: AppHandle, id: String, name: String) -> Result<()> {
+    servers::delete_backup(&app, &id, &name)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -423,6 +538,7 @@ pub fn run() {
         .manage(account::AccountState::default())
         .manage(presence::PresenceState::default())
         .manage(versions::VersionsState::default())
+        .manage(servers::ServersState::default())
         .setup(|app| {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || versions::restore_main(&handle));
@@ -468,6 +584,25 @@ pub fn run() {
             setup_screenshot,
             setup_logs,
             setup_log_read,
+            version_join_local,
+            local_ip,
+            servers_list,
+            server_get,
+            server_latest,
+            server_find_version,
+            server_create,
+            server_start,
+            server_stop,
+            server_command,
+            server_console,
+            server_settings,
+            server_set_settings,
+            server_open_folder,
+            server_delete,
+            server_backups,
+            server_backup,
+            server_restore,
+            server_delete_backup,
         ])
         .build(tauri::generate_context!())
         .expect("error while building BedrockNexus")
@@ -475,6 +610,8 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 // Friends see the person go offline now, not minutes later.
                 tauri::async_runtime::block_on(async {
+                    // Servers save their worlds before the app goes.
+                    servers::stop_all(app).await;
                     let _ = tokio::time::timeout(
                         std::time::Duration::from_secs(3),
                         presence::disconnect(app),

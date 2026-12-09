@@ -3,6 +3,7 @@ import {
 	Home01Icon,
 	Layers01Icon,
 	Package01Icon,
+	ServerStack01Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import {
@@ -23,6 +24,7 @@ import { SearchInput } from '@/components/search-input'
 import { ProgressBar } from '@/components/version-progress'
 import { useViewer } from '@/hooks/use-account'
 import { useInstalledPacks } from '@/hooks/use-installed'
+import { useLocalServers } from '@/hooks/use-local-servers'
 import { useLatestReleases } from '@/hooks/use-updates'
 import { useAvailableVersions, useVersionProgress } from '@/hooks/use-versions'
 import type { ContentSection } from '@/lib/api/client'
@@ -111,6 +113,22 @@ function DownloadBox() {
 	)
 }
 
+/** A dot and count when servers on this PC are running. */
+function RunningServers() {
+	const servers = useLocalServers()
+	const running = (servers.data ?? []).filter(
+		(server) => server.status !== 'stopped',
+	).length
+	if (running === 0) return null
+	return (
+		<span className="ml-auto flex items-center gap-1.5 font-mono text-[11px] text-online">
+			<span aria-hidden className="size-1.5 rounded-full bg-online" />
+			<span aria-hidden>{running}</span>
+			<span className="sr-only">{running} running</span>
+		</span>
+	)
+}
+
 function Sidebar() {
 	const updates = useUpdateCount()
 	const path = useRouterState({ select: (state) => state.location.pathname })
@@ -157,6 +175,14 @@ function Sidebar() {
 					to="/versions"
 				>
 					<NavItem icon={Layers01Icon} label="Versions" />
+				</Link>
+				<Link
+					activeProps={{ className: ACTIVE_CLASS }}
+					className={NAV_CLASS}
+					to="/my-servers"
+				>
+					<NavItem icon={ServerStack01Icon} label="My servers" />
+					<RunningServers />
 				</Link>
 			</nav>
 			<div className="mt-auto flex flex-col gap-2.5 pt-4">
