@@ -339,6 +339,82 @@ fn versions_open_folder(app: AppHandle) -> Result<()> {
     versions::open_versions_folder(&app)
 }
 
+/// Runs file work off the main thread.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| Error::Other(error.to_string()))?
+}
+
+#[tauri::command]
+async fn setup_create(
+    app: AppHandle,
+    version_id: String,
+    name: String,
+    copy_from: Option<String>,
+) -> Result<String> {
+    blocking(move || versions::create_setup(&app, &version_id, &name, copy_from.as_deref())).await
+}
+
+#[tauri::command]
+fn setup_rename(app: AppHandle, id: String, name: String) -> Result<()> {
+    versions::rename_setup(&app, &id, &name)
+}
+
+#[tauri::command]
+async fn setup_delete(app: AppHandle, id: String, backup: bool) -> Result<Option<String>> {
+    blocking(move || versions::delete_setup(&app, &id, backup)).await
+}
+
+#[tauri::command]
+async fn setup_worlds(app: AppHandle, id: String) -> Result<Vec<versions::worlds::World>> {
+    blocking(move || versions::list_worlds(&app, &id)).await
+}
+
+#[tauri::command]
+async fn setup_world_delete(app: AppHandle, id: String, folder: String) -> Result<()> {
+    blocking(move || versions::delete_world(&app, &id, &folder)).await
+}
+
+#[tauri::command]
+async fn setup_world_copy(app: AppHandle, id: String, folder: String, to: String) -> Result<()> {
+    blocking(move || versions::copy_world(&app, &id, &folder, &to)).await
+}
+
+#[tauri::command]
+async fn setup_world_export(app: AppHandle, id: String, folder: String) -> Result<String> {
+    blocking(move || versions::export_world(&app, &id, &folder)).await
+}
+
+#[tauri::command]
+async fn setup_screenshots(
+    app: AppHandle,
+    id: String,
+) -> Result<Vec<versions::worlds::Screenshot>> {
+    blocking(move || versions::list_screenshots(&app, &id)).await
+}
+
+#[tauri::command]
+async fn setup_screenshot(app: AppHandle, id: String, shot: String) -> Result<String> {
+    blocking(move || versions::read_screenshot(&app, &id, &shot)).await
+}
+
+#[tauri::command]
+async fn setup_logs(app: AppHandle, id: String) -> Result<Vec<versions::worlds::LogFile>> {
+    blocking(move || versions::list_logs(&app, &id)).await
+}
+
+#[tauri::command]
+async fn setup_log_read(
+    app: AppHandle,
+    id: String,
+    name: String,
+) -> Result<versions::worlds::LogText> {
+    blocking(move || versions::read_log(&app, &id, &name)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -381,6 +457,17 @@ pub fn run() {
             version_backup_worlds,
             version_open_data,
             versions_open_folder,
+            setup_create,
+            setup_rename,
+            setup_delete,
+            setup_worlds,
+            setup_world_delete,
+            setup_world_copy,
+            setup_world_export,
+            setup_screenshots,
+            setup_screenshot,
+            setup_logs,
+            setup_log_read,
         ])
         .build(tauri::generate_context!())
         .expect("error while building BedrockNexus")

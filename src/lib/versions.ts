@@ -7,7 +7,13 @@ import { isTauri } from './native'
 export type Edition = 'release' | 'preview'
 
 export interface VersionInfo {
+	/** The version id, or `version:setup` for a setup other than Main. */
 	id: string
+	/** The version id alone. */
+	baseId: string
+	/** Set for setups other than Main. */
+	setupId: string | null
+	setupName: string | null
 	edition: Edition
 	/** What players call it: 1.26.65, or 1.26.70.24 for previews. */
 	version: string
@@ -62,8 +68,16 @@ export const EDITION_LABELS: Record<Edition, string> = {
 	preview: 'Preview',
 }
 
-export const versionLabel = (version: { edition: Edition; version: string }) =>
-	`${EDITION_LABELS[version.edition]} ${version.version}`
+/** "Release 1.21.120", or "Release 1.21.120 · Modded" for a setup. */
+export const versionLabel = (version: {
+	edition: Edition
+	version: string
+	setupName?: string | null
+}) =>
+	`${EDITION_LABELS[version.edition]} ${version.version}${version.setupName ? ` · ${version.setupName}` : ''}`
+
+/** A version's own row, not one of its extra setups. */
+export const isMainSetup = (version: VersionInfo) => version.setupId === null
 
 const EMPTY: VersionsOverview = {
 	editions: [],
@@ -189,4 +203,85 @@ export function sameVersion(
 	b: { edition: Edition; version: string } | null | undefined,
 ) {
 	return Boolean(a && b && a.edition === b.edition && a.version === b.version)
+}
+
+// --- Setups: more than one set of worlds and packs per version ---------------
+
+/** Adds a setup; returns its id (`version:setup`). */
+export function createSetup(
+	versionId: string,
+	name: string,
+	copyFrom: string | null,
+) {
+	return invoke<string>('setup_create', { versionId, name, copyFrom })
+}
+
+export function renameSetup(id: string, name: string) {
+	return invoke<void>('setup_rename', { id, name })
+}
+
+/** Deletes a setup and its worlds; returns the backup's path if made. */
+export function deleteSetup(id: string, backup: boolean) {
+	return invoke<string | null>('setup_delete', { id, backup })
+}
+
+export interface WorldInfo {
+	folder: string
+	name: string
+	path: string
+	size: number
+	modified: string | null
+	packs: number
+	icon: string | null
+}
+
+export interface ScreenshotInfo {
+	id: string
+	path: string
+	size: number
+	taken: string | null
+}
+
+export interface LogFileInfo {
+	name: string
+	path: string
+	size: number
+	modified: string | null
+}
+
+export function listWorlds(id: string) {
+	return invoke<WorldInfo[]>('setup_worlds', { id })
+}
+
+export function deleteWorld(id: string, folder: string) {
+	return invoke<void>('setup_world_delete', { id, folder })
+}
+
+export function copyWorld(id: string, folder: string, to: string) {
+	return invoke<void>('setup_world_copy', { id, folder, to })
+}
+
+/** Saves a world as a .mcworld file; returns where. */
+export function exportWorld(id: string, folder: string) {
+	return invoke<string>('setup_world_export', { id, folder })
+}
+
+export function listScreenshots(id: string) {
+	return invoke<ScreenshotInfo[]>('setup_screenshots', { id })
+}
+
+/** A screenshot as a data URL. */
+export function readScreenshot(id: string, shot: string) {
+	return invoke<string>('setup_screenshot', { id, shot })
+}
+
+export function listLogs(id: string) {
+	return invoke<LogFileInfo[]>('setup_logs', { id })
+}
+
+export function readLog(id: string, name: string) {
+	return invoke<{ text: string; truncated: boolean }>('setup_log_read', {
+		id,
+		name,
+	})
 }

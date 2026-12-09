@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod data;
 pub mod job;
 pub mod system;
+pub mod worlds;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,31 @@ use catalog::{AvailableVersion, CatalogCache, Edition, PackageVersion};
 use data::{MAIN, Swap};
 
 const STORE_PREFIX: &str = "store-";
+/// Joins a version id and a setup id: `release-1.26.6501.0:19a2b3c4d5e`.
+const SETUP_SEP: char = ':';
+
+/// A version with more than its main worlds: its own worlds, packs and
+/// options, kept in a data set beside the version's main one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Setup {
+    pub id: String,
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+    pub last_played_at: Option<DateTime<Utc>>,
+}
+
+/// Splits `version:setup` into its parts; a plain version id is its Main setup.
+fn split_ref(id: &str) -> (&str, Option<&str>) {
+    match id.split_once(SETUP_SEP) {
+        Some((base, setup)) => (base, Some(setup)),
+        None => (id, None),
+    }
+}
+
+fn setup_set(base: &str, setup: &str) -> String {
+    format!("{base}__{setup}")
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,6 +84,9 @@ struct VersionsFile {
     swap: Option<Swap>,
     /// Editions seen installed from the Store: Windows has the license.
     owned: Vec<Edition>,
+    /// Extra setups per version id (the Store's too), besides Main.
+    #[serde(default)]
+    setups: BTreeMap<String, Vec<Setup>>,
 }
 
 #[derive(Default)]
@@ -121,6 +150,31 @@ impl VersionsFile {
         self.installed.iter_mut().find(|version| version.id == id)
     }
 
+    fn setup(&self, base: &str, setup: &str) -> Option<&Setup> {
+        self.setups.get(base)?.iter().find(|item| item.id == setup)
+    }
+
+    /// The data set a version or setup plays with.
+    fn data_set(&self, id: &str) -> Result<String> {
+        let (base, setup) = split_ref(id);
+        if let Some(setup) = setup {
+            self.setup(base, setup)
+                .ok_or_else(|| Error::Other("That setup doesn't exist any more.".into()))?;
+            return Ok(setup_set(base, setup));
+        }
+        if base.starts_with(STORE_PREFIX) {
+            return Ok(MAIN.to_string());
+        }
+        let version = self
+            .find(base)
+            .ok_or_else(|| Error::Other("That version isn't installed.".into()))?;
+        Ok(if version.own_data {
+            version.id.clone()
+        } else {
+            MAIN.to_string()
+        })
+    }
+
     fn note_owned(&mut self, edition: Edition) -> bool {
         if self.owned.contains(&edition) {
             return false;
@@ -150,7 +204,13 @@ fn read_file(app: &AppHandle) -> Result<VersionsFile> {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionInfo {
+    /// The version id, or `version:setup` for a setup other than Main.
     pub id: String,
+    /// The version id alone.
+    pub base_id: String,
+    /// Set for setups other than Main.
+    pub setup_id: Option<String>,
+    pub setup_name: Option<String>,
     pub edition: Edition,
     pub version: String,
     pub package_version: String,
@@ -251,8 +311,12 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
         let active = file.active(edition).to_string();
         if let Some(store) = store {
             let root = data::location(&profiles, edition, MAIN, &active).ok();
+            let id = format!("{STORE_PREFIX}{}", edition.as_str());
             versions.push(VersionInfo {
-                id: format!("{STORE_PREFIX}{}", edition.as_str()),
+                id: id.clone(),
+                base_id: id.clone(),
+                setup_id: None,
+                setup_name: None,
                 edition,
                 version: store.version.display(edition),
                 package_version: store.version.to_string(),
@@ -267,6 +331,7 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
                 installed_at: None,
                 last_played_at: None,
             });
+            push_setups(&mut versions, &file, &profiles, &active, &id);
         }
         for version in file.installed.iter().filter(|v| v.edition == edition) {
             let set = if version.own_data {
@@ -285,6 +350,9 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
             });
             versions.push(VersionInfo {
                 id: version.id.clone(),
+                base_id: version.id.clone(),
+                setup_id: None,
+                setup_name: None,
                 edition,
                 version: version.version.clone(),
                 package_version: version.package_version.clone(),
@@ -299,6 +367,7 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
                 installed_at: Some(version.installed_at),
                 last_played_at: version.last_played_at,
             });
+            push_setups(&mut versions, &file, &profiles, &active, &version.id);
         }
     }
     if changed {
@@ -335,6 +404,52 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
         versions_dir: system::plain(&versions_dir(app)?),
         running: running_game(app),
     })
+}
+
+/// Adds a row per extra setup, right after its version's row.
+fn push_setups(
+    versions: &mut Vec<VersionInfo>,
+    file: &VersionsFile,
+    profiles: &Path,
+    active: &str,
+    base: &str,
+) {
+    let Some(main) = versions.last() else {
+        return;
+    };
+    let (edition, version, package_version, source, from_store, registered) = (
+        main.edition,
+        main.version.clone(),
+        main.package_version.clone(),
+        main.source,
+        main.from_store,
+        main.registered,
+    );
+    let mut rows = Vec::new();
+    for setup in file.setups.get(base).into_iter().flatten() {
+        let set = setup_set(base, &setup.id);
+        let root = data::location(profiles, edition, &set, active).ok();
+        rows.push(VersionInfo {
+            id: format!("{base}{SETUP_SEP}{}", setup.id),
+            base_id: base.to_string(),
+            setup_id: Some(setup.id.clone()),
+            setup_name: Some(setup.name.clone()),
+            edition,
+            version: version.clone(),
+            package_version: package_version.clone(),
+            source,
+            from_store,
+            own_data: true,
+            registered,
+            is_default: false,
+            worlds: root.as_deref().map(data::count_worlds).unwrap_or(0),
+            packs: root.as_deref().map(count_packs).unwrap_or(0),
+            size: 0,
+            installed_at: Some(setup.created_at),
+            last_played_at: setup.last_played_at,
+        });
+    }
+    versions.extend(rows);
 }
 
 pub async fn available(app: &AppHandle, refresh: bool) -> Result<Vec<AvailableVersion>> {
@@ -679,6 +794,7 @@ pub fn installing(app: &AppHandle) -> Vec<String> {
 // --- Playing ------------------------------------------------------------------
 
 fn edition_of(id: &str) -> Option<Edition> {
+    let (id, _) = split_ref(id);
     if let Some(name) = id.strip_prefix(STORE_PREFIX) {
         return Edition::ALL.into_iter().find(|e| e.as_str() == name);
     }
@@ -722,13 +838,15 @@ pub enum Start {
     Folder(PathBuf),
 }
 
-pub async fn prepare(app: &AppHandle, id: &str) -> Result<Start> {
-    let edition = edition_of(id).ok_or_else(|| Error::Other("Unknown version.".into()))?;
+pub async fn prepare(app: &AppHandle, setup_ref: &str) -> Result<Start> {
+    let edition = edition_of(setup_ref).ok_or_else(|| Error::Other("Unknown version.".into()))?;
     if system::game_running() {
         return Err(Error::Other(
             "Minecraft is already running. Close it to switch versions.".into(),
         ));
     }
+    let (id, _) = split_ref(setup_ref);
+    let set = read_file(app)?.data_set(setup_ref)?;
 
     if id.starts_with(STORE_PREFIX) {
         if !system::registered(edition)?.iter().any(|p| p.from_store) {
@@ -736,7 +854,8 @@ pub async fn prepare(app: &AppHandle, id: &str) -> Result<Start> {
                 "The Microsoft Store version isn't installed any more.".into(),
             ));
         }
-        activate_data(app, edition, MAIN)?;
+        activate_data(app, edition, &set)?;
+        note_played(app, setup_ref)?;
         return Ok(Start::Store(edition));
     }
 
@@ -792,18 +911,28 @@ pub async fn prepare(app: &AppHandle, id: &str) -> Result<Start> {
         system::remove(package, false)?;
     }
 
-    activate_data(
-        app,
-        edition,
-        if version.own_data { &version.id } else { MAIN },
-    )?;
+    activate_data(app, edition, &set)?;
+    note_played(app, setup_ref)?;
+    Ok(Start::Folder(version.path))
+}
+
+fn note_played(app: &AppHandle, setup_ref: &str) -> Result<()> {
+    let (id, setup) = split_ref(setup_ref);
+    let now = Utc::now();
     with_file(app, |file| {
         if let Some(stored) = file.find_mut(id) {
-            stored.last_played_at = Some(Utc::now());
+            stored.last_played_at = Some(now);
+        }
+        if let Some(setup) = setup
+            && let Some(stored) = file
+                .setups
+                .get_mut(id)
+                .and_then(|list| list.iter_mut().find(|item| item.id == setup))
+        {
+            stored.last_played_at = Some(now);
         }
         Ok(())
-    })?;
-    Ok(Start::Folder(version.path))
+    })
 }
 
 /// Starts a version, optionally opening a `minecraft://` link in it.
@@ -859,6 +988,7 @@ pub fn restore_main(app: &AppHandle) {
 // --- Managing ----------------------------------------------------------------
 
 pub fn set_default(app: &AppHandle, id: &str) -> Result<()> {
+    read_file(app)?.data_set(id)?;
     with_file(app, |file| {
         file.default_id = Some(id.to_string());
         Ok(())
@@ -868,6 +998,9 @@ pub fn set_default(app: &AppHandle, id: &str) -> Result<()> {
 pub fn set_own_data(app: &AppHandle, id: &str, own: bool) -> Result<()> {
     if system::game_running() {
         return Err(Error::Other("Close Minecraft first.".into()));
+    }
+    if split_ref(id).1.is_some() {
+        return Err(Error::Other("Setups always keep their own worlds.".into()));
     }
     restore_main(app);
     with_file(app, |file| {
@@ -883,18 +1016,7 @@ pub fn set_own_data(app: &AppHandle, id: &str, own: bool) -> Result<()> {
 pub fn data_root(app: &AppHandle, id: &str) -> Result<(Edition, PathBuf)> {
     let edition = edition_of(id).ok_or_else(|| Error::Other("Unknown version.".into()))?;
     let file = read_file(app)?;
-    let set = if id.starts_with(STORE_PREFIX) {
-        MAIN.to_string()
-    } else {
-        let version = file
-            .find(id)
-            .ok_or_else(|| Error::Other("That version isn't installed.".into()))?;
-        if version.own_data {
-            version.id.clone()
-        } else {
-            MAIN.to_string()
-        }
-    };
+    let set = file.data_set(id)?;
     Ok((
         edition,
         data::location(&profiles_dir(app)?, edition, &set, file.active(edition))?,
@@ -917,9 +1039,7 @@ pub fn copy_worlds(app: &AppHandle, from: &str, to: &str) -> Result<usize> {
     let (_, from_root) = data_root(app, from)?;
     let (_, to_root) = data_root(app, to)?;
     if from_root == to_root {
-        return Err(Error::Other(
-            "Those versions already share their worlds.".into(),
-        ));
+        return Err(Error::Other("Those already share their worlds.".into()));
     }
     data::copy_worlds(&from_root, &to_root)
 }
@@ -927,10 +1047,14 @@ pub fn copy_worlds(app: &AppHandle, from: &str, to: &str) -> Result<usize> {
 pub fn backup_worlds(app: &AppHandle, id: &str) -> Result<String> {
     let (edition, root) = data_root(app, id)?;
     let file = read_file(app)?;
-    let name = file
-        .find(id)
+    let (base, setup) = split_ref(id);
+    let mut name = file
+        .find(base)
         .map(|v| v.version.clone())
         .unwrap_or_else(|| "store".into());
+    if let Some(setup) = setup.and_then(|setup| file.setup(base, setup)) {
+        name = format!("{name} {}", file_safe(&setup.name));
+    }
     let folder = app.path().document_dir()?.join("BedrockNexus backups");
     let zip = folder.join(format!(
         "{} {} worlds {}.zip",
@@ -966,6 +1090,9 @@ pub fn uninstall(app: &AppHandle, id: &str, delete_worlds: bool) -> Result<()> {
     if system::game_running() {
         return Err(Error::Other("Close Minecraft first.".into()));
     }
+    if split_ref(id).1.is_some() {
+        return Err(Error::Other("Delete a setup from its own menu.".into()));
+    }
     restore_main(app);
     let version = read_file(app)?
         .find(id)
@@ -987,21 +1114,237 @@ pub fn uninstall(app: &AppHandle, id: &str, delete_worlds: bool) -> Result<()> {
             std::fs::remove_dir_all(parked)?;
         }
     }
+    let profiles = profiles_dir(app)?;
+    if delete_worlds {
+        for setup in read_file(app)?.setups.get(id).into_iter().flatten() {
+            let parked = data::parked(&profiles, version.edition, &setup_set(id, &setup.id));
+            if parked.exists() {
+                std::fs::remove_dir_all(parked)?;
+            }
+        }
+    }
     with_file(app, |file| {
         file.installed.retain(|v| v.id != id);
-        if file.default_id.as_deref() == Some(id) {
+        // Kept setups come back if the version is installed again.
+        if delete_worlds {
+            file.setups.remove(id);
+        }
+        if file
+            .default_id
+            .as_deref()
+            .is_some_and(|default| split_ref(default).0 == id)
+        {
             file.default_id = None;
         }
         Ok(())
     })
 }
 
+// --- Setups ------------------------------------------------------------------
+
+fn file_safe(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn check_setup_name(
+    file: &VersionsFile,
+    base: &str,
+    name: &str,
+    except: Option<&str>,
+) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::Other("Give the setup a name.".into()));
+    }
+    if name.chars().count() > 40 {
+        return Err(Error::Other("Keep the name under 40 characters.".into()));
+    }
+    let taken = name.eq_ignore_ascii_case("main")
+        || file.setups.get(base).into_iter().flatten().any(|setup| {
+            Some(setup.id.as_str()) != except && setup.name.eq_ignore_ascii_case(name)
+        });
+    if taken {
+        return Err(Error::Other(format!(
+            "This version already has a setup called {name}."
+        )));
+    }
+    Ok(name.to_string())
+}
+
+/// Adds a setup to a version, empty or with a copy of another one's worlds.
+/// Returns its `version:setup` id.
+pub fn create_setup(
+    app: &AppHandle,
+    base: &str,
+    name: &str,
+    copy_from: Option<&str>,
+) -> Result<String> {
+    let (base, _) = split_ref(base);
+    let edition = edition_of(base).ok_or_else(|| Error::Other("Unknown version.".into()))?;
+    let file = read_file(app)?;
+    if !base.starts_with(STORE_PREFIX) && file.find(base).is_none() {
+        return Err(Error::Other("That version isn't installed.".into()));
+    }
+    let name = check_setup_name(&file, base, name, None)?;
+    if copy_from.is_some() && system::game_running() {
+        return Err(Error::Other(
+            "Close Minecraft first, so its worlds can be copied.".into(),
+        ));
+    }
+    let id = format!("{:x}", Utc::now().timestamp_millis());
+    let root = data::parked(&profiles_dir(app)?, edition, &setup_set(base, &id));
+    std::fs::create_dir_all(&root)?;
+    if let Some(from) = copy_from {
+        let (_, from_root) = data_root(app, from)?;
+        if let Err(error) = data::copy_worlds(&from_root, &root) {
+            let _ = std::fs::remove_dir_all(&root);
+            return Err(error);
+        }
+    }
+    with_file(app, |file| {
+        file.setups
+            .entry(base.to_string())
+            .or_default()
+            .push(Setup {
+                id: id.clone(),
+                name,
+                created_at: Utc::now(),
+                last_played_at: None,
+            });
+        Ok(())
+    })?;
+    Ok(format!("{base}{SETUP_SEP}{id}"))
+}
+
+pub fn rename_setup(app: &AppHandle, setup_ref: &str, name: &str) -> Result<()> {
+    let (base, Some(setup)) = split_ref(setup_ref) else {
+        return Err(Error::Other("Main can't be renamed.".into()));
+    };
+    with_file(app, |file| {
+        let name = check_setup_name(file, base, name, Some(setup))?;
+        let stored = file
+            .setups
+            .get_mut(base)
+            .and_then(|list| list.iter_mut().find(|item| item.id == setup))
+            .ok_or_else(|| Error::Other("That setup doesn't exist any more.".into()))?;
+        stored.name = name;
+        Ok(())
+    })
+}
+
+/// Deletes a setup and its worlds, after zipping them if `backup` is set.
+/// Returns where the backup went.
+pub fn delete_setup(app: &AppHandle, setup_ref: &str, backup: bool) -> Result<Option<String>> {
+    let (base, Some(setup)) = split_ref(setup_ref) else {
+        return Err(Error::Other(
+            "Main can't be deleted. Uninstall the version instead.".into(),
+        ));
+    };
+    if system::game_running() {
+        return Err(Error::Other("Close Minecraft first.".into()));
+    }
+    restore_main(app);
+    let edition = edition_of(base).ok_or_else(|| Error::Other("Unknown version.".into()))?;
+    let (_, root) = data_root(app, setup_ref)?;
+    let saved = if backup && data::count_worlds(&root) > 0 {
+        Some(backup_worlds(app, setup_ref)?)
+    } else {
+        None
+    };
+    let parked = data::parked(&profiles_dir(app)?, edition, &setup_set(base, setup));
+    if parked.exists() {
+        std::fs::remove_dir_all(parked)?;
+    }
+    with_file(app, |file| {
+        if let Some(list) = file.setups.get_mut(base) {
+            list.retain(|item| item.id != setup);
+        }
+        if file.default_id.as_deref() == Some(setup_ref) {
+            file.default_id = None;
+        }
+        Ok(())
+    })?;
+    Ok(saved)
+}
+
+// --- Inside a setup -----------------------------------------------------------
+
+fn close_game_first() -> Result<()> {
+    if system::game_running() {
+        return Err(Error::Other("Close Minecraft first.".into()));
+    }
+    Ok(())
+}
+
+pub fn list_worlds(app: &AppHandle, id: &str) -> Result<Vec<worlds::World>> {
+    Ok(worlds::list(&data_root(app, id)?.1))
+}
+
+pub fn delete_world(app: &AppHandle, id: &str, folder: &str) -> Result<()> {
+    close_game_first()?;
+    worlds::delete(&data_root(app, id)?.1, folder)
+}
+
+pub fn copy_world(app: &AppHandle, from: &str, folder: &str, to: &str) -> Result<()> {
+    close_game_first()?;
+    let (_, from_root) = data_root(app, from)?;
+    let (_, to_root) = data_root(app, to)?;
+    if from_root == to_root {
+        return Err(Error::Other("Those already share their worlds.".into()));
+    }
+    worlds::copy(&from_root, folder, &to_root)
+}
+
+pub fn export_world(app: &AppHandle, id: &str, folder: &str) -> Result<String> {
+    let out = app.path().document_dir()?.join("BedrockNexus exports");
+    Ok(system::plain(&worlds::export(
+        &data_root(app, id)?.1,
+        folder,
+        &out,
+    )?))
+}
+
+pub fn list_screenshots(app: &AppHandle, id: &str) -> Result<Vec<worlds::Screenshot>> {
+    Ok(worlds::screenshots(&data_root(app, id)?.1))
+}
+
+pub fn read_screenshot(app: &AppHandle, id: &str, shot: &str) -> Result<String> {
+    worlds::screenshot(&data_root(app, id)?.1, shot)
+}
+
+pub fn list_logs(app: &AppHandle, id: &str) -> Result<Vec<worlds::LogFile>> {
+    Ok(worlds::logs(&data_root(app, id)?.1))
+}
+
+pub fn read_log(app: &AppHandle, id: &str, name: &str) -> Result<worlds::LogText> {
+    worlds::read_log(&data_root(app, id)?.1, name)
+}
+
 /// Paths the app may show in Explorer: version folders and parked worlds.
 pub fn managed_roots(app: &AppHandle) -> Vec<PathBuf> {
-    [versions_dir(app), profiles_dir(app)]
-        .into_iter()
-        .filter_map(|dir| dir.ok())
-        .collect()
+    [
+        versions_dir(app),
+        profiles_dir(app),
+        app.path()
+            .document_dir()
+            .map(|dir| dir.join("BedrockNexus exports"))
+            .map_err(Error::from),
+        app.path()
+            .document_dir()
+            .map(|dir| dir.join("BedrockNexus backups"))
+            .map_err(Error::from),
+    ]
+    .into_iter()
+    .filter_map(|dir| dir.ok())
+    .collect()
 }
 
 /// Downloads Release 1.26.60 into the app's real downloads folder, so a later
@@ -1071,4 +1414,55 @@ async fn download_probe() {
         "resumed from the part file"
     );
     assert!(!part.exists());
+}
+
+#[cfg(test)]
+mod setup_tests {
+    use super::*;
+
+    #[test]
+    fn setups_resolve_to_their_own_data_sets() {
+        let mut file = VersionsFile::default();
+        file.installed.push(InstalledVersion {
+            id: "release-1.21.12001.0".into(),
+            edition: Edition::Release,
+            version: "1.21.120".into(),
+            package_version: "1.21.12001.0".into(),
+            path: PathBuf::from("x"),
+            own_data: false,
+            from_store: false,
+            size: 0,
+            installed_at: Utc::now(),
+            last_played_at: None,
+        });
+        file.setups.insert(
+            "release-1.21.12001.0".into(),
+            vec![Setup {
+                id: "abc".into(),
+                name: "Modded".into(),
+                created_at: Utc::now(),
+                last_played_at: None,
+            }],
+        );
+        assert_eq!(file.data_set("release-1.21.12001.0").unwrap(), MAIN);
+        assert_eq!(
+            file.data_set("release-1.21.12001.0:abc").unwrap(),
+            "release-1.21.12001.0__abc"
+        );
+        assert!(file.data_set("release-1.21.12001.0:gone").is_err());
+        assert_eq!(file.data_set("store-release").unwrap(), MAIN);
+        assert_eq!(
+            edition_of("release-1.21.12001.0:abc"),
+            Some(Edition::Release)
+        );
+        assert_eq!(edition_of("store-preview:abc"), Some(Edition::Preview));
+
+        assert!(check_setup_name(&file, "release-1.21.12001.0", "modded", None).is_err());
+        assert!(check_setup_name(&file, "release-1.21.12001.0", "Main", None).is_err());
+        assert!(check_setup_name(&file, "release-1.21.12001.0", "  ", None).is_err());
+        assert_eq!(
+            check_setup_name(&file, "release-1.21.12001.0", " Modded ", Some("abc")).unwrap(),
+            "Modded"
+        );
+    }
 }

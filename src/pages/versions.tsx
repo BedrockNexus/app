@@ -6,10 +6,8 @@ import {
 	Tick02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { Chip } from '@/components/discover/discover-header'
 import { Button } from '@/components/ui/button'
 import {
@@ -44,13 +42,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { ProgressBar } from '@/components/version-progress'
 import {
-	showVersionError,
+	AddSetupDialog,
+	DeleteSetupDialog,
+	RenameSetupDialog,
+} from '@/components/versions/setup-dialogs'
+import {
 	useAvailableVersions,
 	useInstallVersion,
 	usePlay,
+	useVersionAction,
 	useVersionProgress,
 	useVersions,
-	versionsQueryKey,
 } from '@/hooks/use-versions'
 import { formatBytes, formatRelative } from '@/lib/format'
 import { isTauri } from '@/lib/native'
@@ -62,6 +64,7 @@ import {
 	cancelVersionInstall,
 	copyWorlds,
 	type Edition,
+	isMainSetup,
 	openVersionData,
 	openVersionsFolder,
 	setDefaultVersion,
@@ -120,21 +123,14 @@ function meta(version: VersionInfo) {
 		.join(' · ')
 }
 
-function useVersionAction() {
-	const queryClient = useQueryClient()
-	return useMutation({
-		mutationFn: async ({
-			run,
-		}: {
-			run: () => Promise<unknown>
-			done: (result: unknown) => string
-			failed: string
-		}) => run(),
-		onSuccess: (result, { done }) => toast.success(done(result)),
-		onError: (error, { failed }) => showVersionError(error, failed),
-		onSettled: () =>
-			queryClient.invalidateQueries({ queryKey: versionsQueryKey }),
-	})
+function setupMeta(version: VersionInfo) {
+	return [
+		`${version.worlds} world${version.worlds === 1 ? '' : 's'}`,
+		`${version.packs} pack${version.packs === 1 ? '' : 's'}`,
+		version.lastPlayedAt
+			? `played ${formatRelative(version.lastPlayedAt)}`
+			: 'not played yet',
+	].join(' · ')
 }
 
 function CopyWorldsDialog({
@@ -227,10 +223,13 @@ function CopyWorldsDialog({
 
 function UninstallDialog({
 	version,
+	setups,
 	open,
 	onOpenChange,
 }: {
 	version: VersionInfo
+	/** How many extra setups it has. */
+	setups: number
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
@@ -247,12 +246,12 @@ function UninstallDialog({
 						This frees{' '}
 						{version.size ? formatBytes(version.size) : 'its space'}
 						.{' '}
-						{version.ownData
+						{version.ownData || setups > 0
 							? 'Its worlds and packs are kept unless you choose otherwise, so reinstalling brings them back.'
 							: 'It uses your main worlds, which stay where they are.'}
 					</DialogDescription>
 				</DialogHeader>
-				{version.ownData ? (
+				{version.ownData || setups > 0 ? (
 					<label
 						className="flex items-center gap-3"
 						htmlFor="delete-worlds"
@@ -263,8 +262,9 @@ function UninstallDialog({
 							onCheckedChange={setDeleteWorlds}
 						/>
 						<span>
-							Also delete its {version.worlds} world
-							{version.worlds === 1 ? '' : 's'} and packs
+							{setups > 0
+								? `Also delete the worlds and packs of its ${setups + 1} setups`
+								: `Also delete its ${version.worlds} world${version.worlds === 1 ? '' : 's'} and packs`}
 						</span>
 					</label>
 				) : null}
@@ -302,12 +302,120 @@ function UninstallDialog({
 	)
 }
 
+function SetupRow({ setup, first }: { setup: VersionInfo; first: boolean }) {
+	const play = usePlay()
+	const [renaming, setRenaming] = useState(false)
+	const [deleting, setDeleting] = useState(false)
+	const main = isMainSetup(setup)
+	return (
+		<div
+			className={cn(
+				'flex flex-wrap items-center gap-3 px-3.5 py-2.5',
+				!first && 'border-t',
+			)}
+		>
+			<span className="flex min-w-48 flex-1 flex-col gap-0.5">
+				<Link
+					className="font-semibold hover:text-primary"
+					params={{ id: setup.id }}
+					search={{ tab: 'content' }}
+					to="/versions/$id"
+				>
+					{setup.setupName ?? 'Main'}
+					{main ? (
+						<span className="ml-2 font-normal text-muted-foreground text-xs">
+							{setup.ownData
+								? 'its own worlds'
+								: 'your main worlds'}
+						</span>
+					) : null}
+				</Link>
+				<span className="text-muted-foreground text-xs">
+					{setupMeta(setup)}
+				</span>
+			</span>
+			<Button
+				disabled={play.isPending}
+				onClick={() => play.mutate(setup)}
+				size="sm"
+				variant={main ? 'secondary' : 'outline'}
+			>
+				<HugeiconsIcon icon={PlayIcon} />
+				Play
+			</Button>
+			<Button
+				nativeButton={false}
+				render={
+					<Link
+						params={{ id: setup.id }}
+						search={{ tab: 'content' }}
+						to="/versions/$id"
+					/>
+				}
+				size="sm"
+				variant="ghost"
+			>
+				Open
+			</Button>
+			{!main ? (
+				<DropdownMenu>
+					<DropdownMenuTrigger
+						render={
+							<Button
+								aria-label={`More for ${versionLabel(setup)}`}
+								size="icon-sm"
+								variant="ghost"
+							/>
+						}
+					>
+						<HugeiconsIcon icon={MoreHorizontalIcon} />
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end" className="w-52">
+						<DropdownMenuItem onClick={() => setRenaming(true)}>
+							Rename…
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							onClick={() => openVersionData(setup.id)}
+						>
+							Open its folder
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem
+							onClick={() => setDeleting(true)}
+							variant="destructive"
+						>
+							Delete…
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			) : null}
+			{renaming ? (
+				<RenameSetupDialog
+					onOpenChange={setRenaming}
+					open
+					setup={setup}
+				/>
+			) : null}
+			{deleting ? (
+				<DeleteSetupDialog
+					onOpenChange={setDeleting}
+					open
+					setup={setup}
+				/>
+			) : null}
+		</div>
+	)
+}
+
 function InstalledCard({
 	version,
+	setups,
 	all,
 	latest,
 }: {
 	version: VersionInfo
+	/** Its setups other than Main. */
+	setups: VersionInfo[]
 	all: VersionInfo[]
 	latest: boolean
 }) {
@@ -315,6 +423,7 @@ function InstalledCard({
 	const action = useVersionAction()
 	const [copying, setCopying] = useState(false)
 	const [removing, setRemoving] = useState(false)
+	const [adding, setAdding] = useState(false)
 	const store = version.source === 'store'
 	const tone = version.isDefault
 		? 'gold'
@@ -340,9 +449,14 @@ function InstalledCard({
 			</div>
 			<div className="flex min-w-64 flex-1 flex-col gap-1">
 				<span className="flex flex-wrap items-center gap-2">
-					<span className="font-bold font-display text-[17px]">
+					<Link
+						className="font-bold font-display text-[17px] hover:text-primary"
+						params={{ id: version.id }}
+						search={{ tab: 'content' }}
+						to="/versions/$id"
+					>
 						{versionLabel(version)}
-					</span>
+					</Link>
 					{version.isDefault ? <Tag tone="gold">Default</Tag> : null}
 					{latest ? <Tag>Latest</Tag> : null}
 					{version.edition === 'preview' ? (
@@ -352,20 +466,34 @@ function InstalledCard({
 					{version.ownData ? (
 						<Tag tone="green">Own worlds</Tag>
 					) : null}
+					{setups.length > 0 ? (
+						<Tag>{`${setups.length + 1} setups`}</Tag>
+					) : null}
 				</span>
 				<span className="text-[13px] text-muted-foreground">
-					{meta(version)}
+					{setups.length > 0
+						? [
+								version.size ? formatBytes(version.size) : null,
+								version.lastPlayedAt
+									? `played ${formatRelative(version.lastPlayedAt)}`
+									: null,
+							]
+								.filter(Boolean)
+								.join(' · ')
+						: meta(version)}
 				</span>
 			</div>
 			<div className="flex items-center gap-2">
-				<Button
-					disabled={play.isPending}
-					onClick={() => play.mutate(version)}
-					size="lg"
-				>
-					<HugeiconsIcon icon={PlayIcon} />
-					Play
-				</Button>
+				{setups.length === 0 ? (
+					<Button
+						disabled={play.isPending}
+						onClick={() => play.mutate(version)}
+						size="lg"
+					>
+						<HugeiconsIcon icon={PlayIcon} />
+						Play
+					</Button>
+				) : null}
 				<DropdownMenu>
 					<DropdownMenuTrigger
 						render={
@@ -379,6 +507,21 @@ function InstalledCard({
 						<HugeiconsIcon icon={MoreHorizontalIcon} />
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end" className="w-64">
+						<DropdownMenuItem onClick={() => setAdding(true)}>
+							Add another setup…
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							render={
+								<Link
+									params={{ id: version.id }}
+									search={{ tab: 'worlds' }}
+									to="/versions/$id"
+								/>
+							}
+						>
+							Worlds, screenshots and logs
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
 						<DropdownMenuItem
 							disabled={version.isDefault}
 							onClick={() =>
@@ -456,6 +599,34 @@ function InstalledCard({
 					</DropdownMenuContent>
 				</DropdownMenu>
 			</div>
+			{setups.length > 0 ? (
+				<div className="basis-full overflow-hidden rounded-md border bg-sidebar">
+					{[version, ...setups].map((setup, index) => (
+						<SetupRow
+							first={index === 0}
+							key={setup.id}
+							setup={setup}
+						/>
+					))}
+				</div>
+			) : null}
+			<div className="-mt-1 flex basis-full">
+				<button
+					className="border-0 bg-transparent p-0 text-[13px] text-highlight hover:underline"
+					onClick={() => setAdding(true)}
+					type="button"
+				>
+					+ Add another setup
+				</button>
+			</div>
+			{adding ? (
+				<AddSetupDialog
+					onOpenChange={setAdding}
+					open
+					version={version}
+					versions={all}
+				/>
+			) : null}
 			{copying ? (
 				<CopyWorldsDialog
 					onOpenChange={setCopying}
@@ -468,6 +639,7 @@ function InstalledCard({
 				<UninstallDialog
 					onOpenChange={setRemoving}
 					open
+					setups={setups.length}
 					version={version}
 				/>
 			) : null}
@@ -754,7 +926,8 @@ export function VersionsPage() {
 	const overview = useVersions()
 	const available = useAvailableVersions()
 	const data = overview.data
-	const installed = data?.versions ?? []
+	const rows = data?.versions ?? []
+	const installed = rows.filter(isMainSetup)
 	const total = installed.reduce((sum, v) => sum + v.size, 0)
 	const latestRelease = available.data?.find((v) => v.edition === 'release')
 
@@ -847,7 +1020,12 @@ export function VersionsPage() {
 					) : (
 						installed.map((version) => (
 							<InstalledCard
-								all={installed}
+								all={rows}
+								setups={rows.filter(
+									(row) =>
+										row.baseId === version.id &&
+										!isMainSetup(row),
+								)}
 								key={version.id}
 								latest={
 									latestRelease?.packageVersion ===
@@ -884,6 +1062,11 @@ export function VersionsPage() {
 						<li>
 							Add-ons install into the version picked next to
 							Play.
+						</li>
+						<li>
+							Add another setup to keep a second set of worlds,
+							packs and options on the same version, like a modded
+							or creator one.
 						</li>
 						<li>One version runs at a time.</li>
 					</ul>

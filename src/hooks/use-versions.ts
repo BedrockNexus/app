@@ -124,6 +124,24 @@ export function useInstallVersion() {
 	})
 }
 
+/** Runs a version or setup change, then toasts how it went. */
+export function useVersionAction() {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: async ({
+			run,
+		}: {
+			run: () => Promise<unknown>
+			done: (result: unknown) => string
+			failed: string
+		}) => run(),
+		onSuccess: (result, { done }) => toast.success(done(result)),
+		onError: (error, { failed }) => showVersionError(error, failed),
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: versionsQueryKey }),
+	})
+}
+
 /** Toasts a version error from Rust, which arrives as a plain string. */
 export function showVersionError(error: unknown, title: string) {
 	const message = error instanceof Error ? error.message : String(error)

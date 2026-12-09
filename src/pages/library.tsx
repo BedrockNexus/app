@@ -432,7 +432,7 @@ function packDetail(pack: InstalledPack, update: string | null) {
 	return parts.filter(Boolean).join(' · ')
 }
 
-function PacksTab({
+export function PacksTab({
 	version,
 	versions,
 	onlyUpdates,

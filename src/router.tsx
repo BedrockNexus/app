@@ -15,6 +15,7 @@ import { ProjectPage } from '@/pages/project'
 import { ServerPage } from '@/pages/server'
 import { ServersPage } from '@/pages/servers'
 import { SettingsPage } from '@/pages/settings'
+import { SetupPage } from '@/pages/setup'
 import { VersionsPage } from '@/pages/versions'
 
 const SECTIONS: ContentSection[] = ['addons', 'resource-packs']
@@ -159,6 +160,19 @@ export const versionsRoute = createRoute({
 	component: VersionsPage,
 })
 
+export type SetupTab = 'content' | 'worlds' | 'screenshots' | 'logs'
+const SETUP_TABS: SetupTab[] = ['content', 'worlds', 'screenshots', 'logs']
+
+/** One version's setup: Main (the version id) or `version:setup`. */
+export const setupRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/versions/$id',
+	validateSearch: (search: { tab?: unknown } & SearchSchemaInput) => ({
+		tab: oneOf(search.tab, SETUP_TABS, 'content'),
+	}),
+	component: SetupPage,
+})
+
 // Friends open from the top bar now.
 const friendsRoute = createRoute({
 	getParentRoute: () => rootRoute,
@@ -183,6 +197,7 @@ const routeTree = rootRoute.addChildren([
 	installedRoute,
 	libraryRoute,
 	versionsRoute,
+	setupRoute,
 	friendsRoute,
 	settingsRoute,
 ])
