@@ -11,8 +11,6 @@ import type { ServerSort } from '@/lib/api/queries'
 import { BrowsePage } from '@/pages/browse'
 import { HomePage } from '@/pages/home'
 import { LibraryPage } from '@/pages/library'
-import { LocalServerPage } from '@/pages/local-server'
-import { LocalServersPage } from '@/pages/local-servers'
 import { ProjectPage } from '@/pages/project'
 import { ServerPage } from '@/pages/server'
 import { ServersPage } from '@/pages/servers'
@@ -175,30 +173,6 @@ export const setupRoute = createRoute({
 	component: SetupPage,
 })
 
-/** Servers this PC runs; Discover's servers are at /servers. */
-const localServersRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: '/my-servers',
-	component: LocalServersPage,
-})
-
-export type LocalServerTab = 'console' | 'players' | 'settings' | 'backups'
-const LOCAL_SERVER_TABS: LocalServerTab[] = [
-	'console',
-	'players',
-	'settings',
-	'backups',
-]
-
-export const localServerRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: '/my-servers/$id',
-	validateSearch: (search: { tab?: unknown } & SearchSchemaInput) => ({
-		tab: oneOf(search.tab, LOCAL_SERVER_TABS, 'console'),
-	}),
-	component: LocalServerPage,
-})
-
 // Friends open from the top bar now.
 const friendsRoute = createRoute({
 	getParentRoute: () => rootRoute,
@@ -224,8 +198,6 @@ const routeTree = rootRoute.addChildren([
 	libraryRoute,
 	versionsRoute,
 	setupRoute,
-	localServersRoute,
-	localServerRoute,
 	friendsRoute,
 	settingsRoute,
 ])
