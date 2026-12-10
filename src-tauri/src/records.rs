@@ -19,9 +19,15 @@ pub struct InstallSource {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Records {
-    /// Keyed by lowercase pack header UUID.
+    /// Keyed by `uuid@manifest-version`, so the same pack at different
+    /// versions in different places keeps its own record. `null` marks a
+    /// copy added from a file. Older records are keyed by the uuid alone.
     #[serde(default)]
-    packs: BTreeMap<String, InstallSource>,
+    packs: BTreeMap<String, Option<InstallSource>>,
+}
+
+fn key(uuid: &str, version: &str) -> String {
+    format!("{uuid}@{version}")
 }
 
 impl Records {
@@ -44,15 +50,53 @@ impl Records {
         std::fs::rename(staging, file)
     }
 
-    pub fn source_for(&self, uuid: &str) -> Option<&InstallSource> {
-        self.packs.get(uuid)
+    /// Where the pack with this uuid and manifest version came from.
+    pub fn source_for(&self, uuid: &str, version: &str) -> Option<&InstallSource> {
+        match self.packs.get(&key(uuid, version)) {
+            Some(entry) => entry.as_ref(),
+            None => self.packs.get(uuid).and_then(Option::as_ref),
+        }
     }
 
-    pub fn set(&mut self, uuid: String, source: InstallSource) {
-        self.packs.insert(uuid, source);
+    pub fn set(&mut self, uuid: &str, version: &str, source: InstallSource) {
+        self.packs.insert(key(uuid, version), Some(source));
     }
 
-    pub fn remove(&mut self, uuid: &str) {
-        self.packs.remove(uuid);
+    /// This copy came from a file on this PC, not from BedrockNexus.
+    pub fn set_from_file(&mut self, uuid: &str, version: &str) {
+        self.packs.insert(key(uuid, version), None);
+    }
+
+    pub fn remove(&mut self, uuid: &str, version: &str) {
+        self.packs.remove(&key(uuid, version));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(version: &str) -> InstallSource {
+        InstallSource {
+            section: "addons".into(),
+            id: "x".into(),
+            version: version.into(),
+            installed_at: chrono::Utc::now(),
+        }
+    }
+
+    #[test]
+    fn keeps_a_record_per_pack_version() {
+        let mut records: Records =
+            serde_json::from_str(r#"{"packs":{"aaaa":{"section":"addons","id":"x","version":"1.0","installedAt":"2026-01-01T00:00:00Z"}}}"#)
+                .unwrap();
+        records.set("aaaa", "1.1.0", source("1.1"));
+        // An older copy somewhere else still reads the old record.
+        assert_eq!(records.source_for("aaaa", "1.0.0").unwrap().version, "1.0");
+        assert_eq!(records.source_for("aaaa", "1.1.0").unwrap().version, "1.1");
+        records.set_from_file("aaaa", "1.2.0");
+        assert!(records.source_for("aaaa", "1.2.0").is_none());
+        records.remove("aaaa", "1.1.0");
+        assert_eq!(records.source_for("aaaa", "1.1.0").unwrap().version, "1.0");
     }
 }

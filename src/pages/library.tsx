@@ -21,6 +21,7 @@ import {
 	openAddFromFile,
 	openAddToWorld,
 } from '@/components/content/content-dialogs'
+import { UpdatesList, useUpdateAll } from '@/components/content/updates-list'
 import { Chip } from '@/components/discover/discover-header'
 import { InstallButton } from '@/components/install-button'
 import { ProjectIcon } from '@/components/project-card'
@@ -59,7 +60,7 @@ import { Switch } from '@/components/ui/switch'
 import { libraryQueryKey, useViewer } from '@/hooks/use-account'
 import { installedQueryKey, useInstall } from '@/hooks/use-install'
 import { useInstalledPacks } from '@/hooks/use-installed'
-import { useLatestReleases } from '@/hooks/use-updates'
+import { useLatestReleases, usePackUpdates } from '@/hooks/use-updates'
 import {
 	setSelectedVersion,
 	useJoin,
@@ -447,14 +448,26 @@ function packDetail(pack: InstalledPack, update: string | null) {
 	return parts.filter(Boolean).join(' · ')
 }
 
+function DesktopOnly() {
+	return (
+		<Empty>
+			<EmptyHeader>
+				<EmptyTitle>Open the desktop app</EmptyTitle>
+				<EmptyDescription>
+					Installed packs are read from your Minecraft folder, which
+					only the desktop app can see.
+				</EmptyDescription>
+			</EmptyHeader>
+		</Empty>
+	)
+}
+
 export function PacksTab({
 	version,
 	versions,
-	onlyUpdates,
 }: {
 	version: VersionInfo | null
 	versions: VersionInfo[]
-	onlyUpdates: boolean
 }) {
 	const packs = useInstalledPacks(version?.id ?? null)
 	const lookup = usePackLookup(packs.data)
@@ -480,19 +493,7 @@ export function PacksTab({
 			: null
 	}
 
-	if (!isTauri()) {
-		return (
-			<Empty>
-				<EmptyHeader>
-					<EmptyTitle>Open the desktop app</EmptyTitle>
-					<EmptyDescription>
-						Installed packs are read from your Minecraft folder,
-						which only the desktop app can see.
-					</EmptyDescription>
-				</EmptyHeader>
-			</Empty>
-		)
-	}
+	if (!isTauri()) return <DesktopOnly />
 	if (packs.isPending) return <Skeleton className="h-72" />
 	if (packs.isError) {
 		return (
@@ -509,12 +510,8 @@ export function PacksTab({
 		(pack) =>
 			pack.kind !== 'skin' && pack.worlds === 0 && pack.global !== true,
 	)
-	const showUnused = unusedOnly && unused.length > 0 && !onlyUpdates
-	const list = onlyUpdates
-		? packs.data.filter((pack) => updateFor(pack))
-		: showUnused
-			? unused
-			: packs.data
+	const showUnused = unusedOnly && unused.length > 0
+	const list = showUnused ? unused : packs.data
 	const removeUnused = async () => {
 		for (const pack of unused) {
 			try {
@@ -536,30 +533,23 @@ export function PacksTab({
 		return (
 			<Empty className="border">
 				<EmptyHeader>
-					<EmptyTitle>
-						{onlyUpdates
-							? 'Everything is up to date'
-							: 'No packs yet'}
-					</EmptyTitle>
+					<EmptyTitle>No packs yet</EmptyTitle>
 					<EmptyDescription>
-						{onlyUpdates
-							? 'Updates for packs installed from BedrockNexus show up here.'
-							: 'Packs you install from Discover, or add to this version yourself, show up here.'}
+						Packs you install from Discover, or add to this version
+						yourself, show up here.
 					</EmptyDescription>
 				</EmptyHeader>
-				{onlyUpdates ? null : (
-					<Button
-						nativeButton={false}
-						render={
-							<Link
-								params={{ section: 'addons' }}
-								to="/browse/$section"
-							/>
-						}
-					>
-						Discover add-ons
-					</Button>
-				)}
+				<Button
+					nativeButton={false}
+					render={
+						<Link
+							params={{ section: 'addons' }}
+							to="/browse/$section"
+						/>
+					}
+				>
+					Discover add-ons
+				</Button>
 			</Empty>
 		)
 	}
@@ -570,7 +560,7 @@ export function PacksTab({
 
 	return (
 		<div className="flex flex-col gap-2.5">
-			{!onlyUpdates && unused.length > 0 ? (
+			{unused.length > 0 ? (
 				<div className="flex flex-wrap items-center gap-2">
 					<Chip
 						pressed={!showUnused}
@@ -653,9 +643,7 @@ export function PacksTab({
 									versionId={version?.id ?? null}
 								/>
 							) : null}
-							{!onlyUpdates ? (
-								<GlobalSwitch pack={pack} version={version} />
-							) : null}
+							<GlobalSwitch pack={pack} version={version} />
 							<PackMenu
 								link={link}
 								onInstallElsewhere={
@@ -957,45 +945,9 @@ export function LibraryPage() {
 	const version = useSelectedVersion()
 	const list = versions.data?.versions ?? []
 	const packs = useInstalledPacks(version?.id ?? null)
-	const sources = (packs.data ?? [])
-		.filter((pack) => pack.source)
-		.map((pack) => ({
-			section: pack.source?.section as ContentSection,
-			id: pack.source?.id as string,
-			version: pack.source?.version,
-		}))
-	const updates = useLatestReleases(sources)
-	const pending = (packs.data ?? []).flatMap((pack) => {
-		const release = pack.source
-			? updates.data?.find((item) => item.id === pack.source?.id)?.release
-			: null
-		return pack.source &&
-			release?.downloadUrl &&
-			release.version !== pack.source.version
-			? [{ pack, release }]
-			: []
-	})
-	const install = useInstall(version?.id ?? null)
-	const [updating, setUpdating] = useState(false)
-	const updateAll = async () => {
-		setUpdating(true)
-		for (const { pack, release } of pending) {
-			if (!pack.source) continue
-			try {
-				await install.mutateAsync({
-					section: pack.source.section,
-					id: pack.source.id,
-					name: pack.name,
-					version: release.version,
-					downloadUrl: release.downloadUrl as string,
-					sha256: release.sha256,
-				})
-			} catch {
-				// useInstall already said why; carry on with the rest.
-			}
-		}
-		setUpdating(false)
-	}
+	const { updates: pending } = usePackUpdates()
+	const { run: runUpdates, running: updating } = useUpdateAll()
+	const updateAll = () => runUpdates(pending)
 
 	const tabs = [
 		{ id: 'installed', label: 'Installed', count: packs.data?.length ?? 0 },
@@ -1022,11 +974,13 @@ export function LibraryPage() {
 						and what you saved on the website.
 					</p>
 				</div>
-				<VersionPicker
-					onChange={setSelectedVersion}
-					value={version}
-					versions={list}
-				/>
+				{tab === 'updates' ? null : (
+					<VersionPicker
+						onChange={setSelectedVersion}
+						value={version}
+						versions={list}
+					/>
+				)}
 				{isTauri() ? (
 					<Button
 						className="h-12"
@@ -1073,7 +1027,7 @@ export function LibraryPage() {
 					</button>
 				))}
 				<span className="flex-1" />
-				{tab !== 'saved' && pending.length > 0 ? (
+				{tab === 'updates' && pending.length > 0 ? (
 					<Button disabled={updating} onClick={updateAll} size="sm">
 						<HugeiconsIcon icon={RefreshIcon} />
 						{updating
@@ -1084,12 +1038,18 @@ export function LibraryPage() {
 			</div>
 			{tab === 'saved' ? (
 				<SavedTab version={version} />
+			) : tab === 'updates' ? (
+				isTauri() ? (
+					<UpdatesList
+						onUpdate={runUpdates}
+						running={updating}
+						updates={pending}
+					/>
+				) : (
+					<DesktopOnly />
+				)
 			) : (
-				<PacksTab
-					onlyUpdates={tab === 'updates'}
-					version={version}
-					versions={list}
-				/>
+				<PacksTab version={version} versions={list} />
 			)}
 			{tab === 'installed' && others.length > 0 ? (
 				<p className="text-muted-foreground text-xs">

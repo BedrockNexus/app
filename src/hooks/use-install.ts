@@ -70,11 +70,13 @@ export function useInstall(versionId?: string | null) {
 				(pack) => pack.kind === 'resource',
 			)
 			toast.success(`Installed ${request.name} ${request.version}`, {
-				description: forWorlds.length
-					? onlyResource
-						? 'Use it in every world, or only in some.'
-						: 'Add-ons work in the worlds they’re turned on in.'
-					: undefined,
+				description: result.worlds
+					? `${result.worlds} world${result.worlds === 1 ? ' now uses' : 's now use'} this version.`
+					: forWorlds.length
+						? onlyResource
+							? 'Use it in every world, or only in some.'
+							: 'Add-ons work in the worlds they’re turned on in.'
+						: undefined,
 				action:
 					target && forWorlds.length
 						? {

@@ -24,10 +24,8 @@ import { SearchInput } from '@/components/search-input'
 import { ProgressBar } from '@/components/version-progress'
 import { useViewer } from '@/hooks/use-account'
 import { useAutoDownloadUpdates } from '@/hooks/use-game-updates'
-import { useInstalledPacks } from '@/hooks/use-installed'
-import { useLatestReleases } from '@/hooks/use-updates'
+import { usePackUpdates } from '@/hooks/use-updates'
 import { useAvailableVersions, useVersionProgress } from '@/hooks/use-versions'
-import type { ContentSection } from '@/lib/api/client'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/versions'
@@ -56,23 +54,9 @@ function Badge({ count, label }: { count: number; label: string }) {
 	)
 }
 
-/** How many packs in the picked version have an update. */
+/** How many packs have an update, in every version and setup. */
 function useUpdateCount() {
-	const packs = useInstalledPacks()
-	const sources = (packs.data ?? [])
-		.filter((pack) => pack.source)
-		.map((pack) => ({
-			section: pack.source?.section as ContentSection,
-			id: pack.source?.id as string,
-			version: pack.source?.version,
-		}))
-	const updates = useLatestReleases(sources)
-	return (packs.data ?? []).filter((pack) => {
-		const release = updates.data?.find(
-			(item) => item.id === pack.source?.id,
-		)?.release
-		return release && release.version !== pack.source?.version
-	}).length
+	return usePackUpdates().updates.length
 }
 
 /** A version download running, shown under the menu wherever you are. */

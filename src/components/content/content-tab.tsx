@@ -78,7 +78,7 @@ export function ContentTab({
 				description="Everything installed here, with how many worlds use each one."
 				title="Installed packs"
 			>
-				<PacksTab onlyUpdates={false} version={setup} versions={rows} />
+				<PacksTab version={setup} versions={rows} />
 			</Section>
 		</div>
 	)

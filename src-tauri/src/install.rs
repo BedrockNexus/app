@@ -48,14 +48,20 @@ struct Progress<'a> {
 #[serde(rename_all = "camelCase")]
 pub struct InstalledPackSummary {
     pub uuid: String,
+    /// The manifest version, as `1.2.3`.
+    pub version: String,
     pub name: String,
     pub kind: PackKind,
     pub path: PathBuf,
+    #[serde(skip)]
+    pub version_array: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct InstallResult {
     pub packs: Vec<InstalledPackSummary>,
+    /// Worlds whose pack lists now point at the version installed.
+    pub worlds: usize,
 }
 
 fn emit(app: &AppHandle, id: &str, stage: &str, received: u64, total: Option<u64>) {
@@ -414,6 +420,8 @@ pub fn place(com_mojang: &Path, staged: Vec<StagedPack>) -> Result<Vec<Installed
             name: pack.manifest.header.name.clone(),
             kind: pack.kind,
             path: target,
+            version: pack.manifest.version(),
+            version_array: pack.manifest.version_array(),
             uuid,
         });
     }

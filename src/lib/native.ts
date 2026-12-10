@@ -48,7 +48,28 @@ export interface InstallRequest {
 }
 
 export interface InstallResult {
-	packs: { uuid: string; name: string; kind: PackKind; path: string }[]
+	packs: {
+		uuid: string
+		version: string
+		name: string
+		kind: PackKind
+		path: string
+	}[]
+	/** Worlds whose pack lists now point at the version installed. */
+	worlds: number
+}
+
+/** One place worlds live: a version's own worlds, a setup, or the main
+ * worlds every other version shares. */
+export interface ContentPlace {
+	/** Versions and setups that play here; empty for the game's default folder. */
+	ids: string[]
+	packs: InstalledPack[]
+}
+
+/** Packs in every place worlds live, for one list of updates. */
+export function listInstalledEverywhere() {
+	return invoke<ContentPlace[]>('list_installed_everywhere')
 }
 
 export interface InstallProgress {

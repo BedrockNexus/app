@@ -201,7 +201,7 @@ pub fn list(com_mojang: &Path, records: &Records) -> Vec<InstalledPack> {
                 description: display_text(&manifest.header.description, ""),
                 kind,
                 icon: read_icon(&dir),
-                source: records.source_for(&uuid).cloned(),
+                source: records.source_for(&uuid, &manifest.version()).cloned(),
                 path: dir,
                 uuid,
             });
@@ -360,6 +360,57 @@ fn write_refs(path: &Path, refs: &[PackRef]) -> crate::error::Result<()> {
     std::fs::write(&temp, text)?;
     std::fs::rename(temp, path)?;
     Ok(())
+}
+
+/// After an update, points the world and global pack lists at the version
+/// now installed, so worlds keep the pack instead of asking for the old one.
+/// Worlds with their own copy of a pack inside them are left alone.
+/// Returns how many worlds changed.
+pub fn retarget_refs(
+    com_mojang: &Path,
+    packs: &[(String, Vec<serde_json::Value>)],
+) -> crate::error::Result<usize> {
+    let retarget = |path: &Path, skip: &[String]| -> crate::error::Result<bool> {
+        if !path.is_file() {
+            return Ok(false);
+        }
+        let mut refs = read_refs(path);
+        let mut changed = false;
+        for entry in &mut refs {
+            let id = entry.pack_id.trim().to_lowercase();
+            if skip.contains(&id) {
+                continue;
+            }
+            let Some((_, version)) = packs.iter().find(|(uuid, _)| *uuid == id) else {
+                continue;
+            };
+            let new = serde_json::Value::Array(version.clone());
+            if entry.rest.get("version") != Some(&new) {
+                entry.rest.insert("version".into(), new);
+                changed = true;
+            }
+        }
+        if changed {
+            write_refs(path, &refs)?;
+        }
+        Ok(changed)
+    };
+    let mut worlds = 0;
+    for user in user_dirs(com_mojang) {
+        retarget(&global_file(&user), &[])?;
+        let Ok(entries) = std::fs::read_dir(user.join("minecraftWorlds")) else {
+            continue;
+        };
+        for world in entries.flatten().map(|entry| entry.path()) {
+            let inside = embedded_pack_ids(&world);
+            let mut changed = false;
+            for file in ["world_behavior_packs.json", "world_resource_packs.json"] {
+                changed |= retarget(&world.join(file), &inside)?;
+            }
+            worlds += usize::from(changed);
+        }
+    }
+    Ok(worlds)
 }
 
 /// Turns a pack on or off in one world. Turning a behavior pack on also
@@ -611,6 +662,55 @@ mod tests {
 
         remove_world_ref(&world, "BBBB0000-0000-4000-8000-000000000002").unwrap();
         assert!(world_pack_ids(&world).is_empty());
+    }
+
+    #[test]
+    fn retargets_world_lists_after_an_update_but_not_embedded_copies() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Minecraft Bedrock");
+        let com_mojang = root.join("Users/Shared/games/com.mojang");
+        let user = root.join("Users/123/games/com.mojang");
+        let id = "aaaa0000-0000-4000-8000-000000000001";
+        let uses = user.join("minecraftWorlds/uses");
+        let own = user.join("minecraftWorlds/own");
+        for world in [&uses, &own] {
+            std::fs::create_dir_all(world).unwrap();
+            std::fs::write(
+                world.join("world_behavior_packs.json"),
+                format!(r#"[{{"pack_id":"{id}","version":[1,0,0]}},{{"pack_id":"other","version":[2,0,0]}}]"#),
+            )
+            .unwrap();
+        }
+        write_pack(&own.join("behavior_packs/a"), id, "data", None);
+        std::fs::create_dir_all(user.join("minecraftpe")).unwrap();
+        std::fs::write(
+            user.join("minecraftpe/global_resource_packs.json"),
+            format!(r#"[{{"pack_id":"{id}","subpack":"x","version":[1,0,0]}}]"#),
+        )
+        .unwrap();
+        std::fs::create_dir_all(&com_mojang).unwrap();
+
+        let new = vec![1.into(), 1.into(), 0.into()];
+        assert_eq!(
+            retarget_refs(&com_mojang, &[(id.into(), new.clone())]).unwrap(),
+            1
+        );
+        let version = |path: &Path, index: usize| {
+            read_refs(path)[index].rest.get("version").cloned().unwrap()
+        };
+        let new = serde_json::Value::Array(new);
+        assert_eq!(version(&uses.join("world_behavior_packs.json"), 0), new);
+        assert_eq!(
+            version(&uses.join("world_behavior_packs.json"), 1),
+            serde_json::json!([2, 0, 0])
+        );
+        assert_eq!(
+            version(&own.join("world_behavior_packs.json"), 0),
+            serde_json::json!([1, 0, 0])
+        );
+        let global = user.join("minecraftpe/global_resource_packs.json");
+        assert_eq!(version(&global, 0), new);
+        assert_eq!(read_refs(&global)[0].rest.get("subpack").unwrap(), "x");
     }
 
     #[test]

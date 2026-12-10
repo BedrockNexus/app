@@ -30,8 +30,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { GameUpdateNotice } from '@/components/versions/update-dialog'
 import { useViewer } from '@/hooks/use-account'
 import { useVersionUpdates } from '@/hooks/use-game-updates'
-import { useInstalledPacks } from '@/hooks/use-installed'
-import { useLatestReleases } from '@/hooks/use-updates'
+import { usePackUpdates } from '@/hooks/use-updates'
 import {
 	setSelectedVersion,
 	useJoin,
@@ -39,7 +38,7 @@ import {
 	useSelectedVersion,
 	useVersions,
 } from '@/hooks/use-versions'
-import { api, type ContentSection, unwrap } from '@/lib/api/client'
+import { api, unwrap } from '@/lib/api/client'
 import { formatCount, formatRelative } from '@/lib/format'
 import { isTauri } from '@/lib/native'
 import { openExternal } from '@/lib/open'
@@ -281,23 +280,7 @@ function FriendsPlaying() {
 }
 
 function UpdatesReady() {
-	const packs = useInstalledPacks()
-	const sources = (packs.data ?? [])
-		.filter((pack) => pack.source)
-		.map((pack) => ({
-			section: pack.source?.section as ContentSection,
-			id: pack.source?.id as string,
-			version: pack.source?.version,
-		}))
-	const updates = useLatestReleases(sources)
-	const ready = (packs.data ?? []).flatMap((pack) => {
-		const release = updates.data?.find(
-			(item) => item.id === pack.source?.id,
-		)?.release
-		return pack.source && release && release.version !== pack.source.version
-			? [{ pack, to: release.version }]
-			: []
-	})
+	const { updates: ready } = usePackUpdates()
 	return (
 		<section className="flex flex-[1_1_340px] flex-col gap-2.5">
 			<SectionTitle
@@ -317,10 +300,10 @@ function UpdatesReady() {
 			</SectionTitle>
 			{ready.length === 0 ? (
 				<p className="rounded-lg border border-dashed px-4 py-5 text-muted-foreground text-sm">
-					Everything in this version is up to date.
+					Everything is up to date.
 				</p>
 			) : (
-				ready.slice(0, 3).map(({ pack, to }) => (
+				ready.slice(0, 3).map(({ pack, release, place }) => (
 					<div className={CARD} key={pack.path}>
 						<ProjectIcon
 							className="size-10"
@@ -331,8 +314,11 @@ function UpdatesReady() {
 							<span className="truncate font-semibold">
 								{pack.name}
 							</span>
-							<span className="font-mono text-muted-foreground text-xs">
-								{pack.source?.version} → {to}
+							<span className="truncate text-muted-foreground text-xs">
+								<span className="font-mono">
+									{pack.source.version} → {release.version}
+								</span>
+								{` · ${place.title}`}
 							</span>
 						</span>
 						<Button

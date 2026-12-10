@@ -47,6 +47,31 @@ async fn list_installed(
     .map_err(|error| Error::Other(error.to_string()))?
 }
 
+/// Packs in every place worlds live (each version's own, each setup and
+/// the shared main worlds), for one list of updates.
+#[tauri::command]
+async fn list_installed_everywhere(app: AppHandle) -> Result<Vec<versions::Place>> {
+    let data_dir = data_dir(&app)?;
+    blocking(move || {
+        let records = Records::load(&data_dir);
+        versions::places(&app, |com_mojang| packs::list(com_mojang, &records))
+    })
+    .await
+}
+
+/// Points worlds at the versions an install just placed. Failing to is
+/// not worth failing the install over.
+fn retarget(com_mojang: &Path, placed: &[install::InstalledPackSummary]) -> usize {
+    let packs: Vec<_> = placed
+        .iter()
+        .map(|pack| (pack.uuid.clone(), pack.version_array.clone()))
+        .collect();
+    packs::retarget_refs(com_mojang, &packs).unwrap_or_else(|error| {
+        eprintln!("Couldn't update world pack lists: {error}");
+        0
+    })
+}
+
 #[tauri::command]
 async fn install_release(
     app: AppHandle,
@@ -89,11 +114,13 @@ async fn install_release(
 
         let _guard = lock.0.lock().map_err(|_| Error::Other("Install lock poisoned".into()))?;
         let placed = install::place(&com_mojang, staged)?;
+        let worlds = retarget(&com_mojang, &placed);
         let mut records = Records::load(&data_dir);
         let installed_at = chrono::Utc::now();
         for pack in &placed {
             records.set(
-                pack.uuid.clone(),
+                &pack.uuid,
+                &pack.version,
                 InstallSource {
                     section: request.section.clone(),
                     id: request.id.clone(),
@@ -103,7 +130,7 @@ async fn install_release(
             );
         }
         records.save(&data_dir)?;
-        Ok::<_, Error>(InstallResult { packs: placed })
+        Ok::<_, Error>(InstallResult { packs: placed, worlds })
     }
     .await;
 
@@ -147,13 +174,17 @@ async fn install_file(
             .lock()
             .map_err(|_| Error::Other("Install lock poisoned".into()))?;
         let placed = install::place(&com_mojang, staged)?;
+        let worlds = retarget(&com_mojang, &placed);
         // A file from this PC replaces whatever BedrockNexus installed before.
         let mut records = Records::load(&data_dir);
         for pack in &placed {
-            records.remove(&pack.uuid);
+            records.set_from_file(&pack.uuid, &pack.version);
         }
         records.save(&data_dir)?;
-        Ok::<_, Error>(InstallResult { packs: placed })
+        Ok::<_, Error>(InstallResult {
+            packs: placed,
+            worlds,
+        })
     })();
     let _ = std::fs::remove_dir_all(&work);
     result
@@ -195,12 +226,12 @@ fn uninstall_pack(
         .0
         .lock()
         .map_err(|_| Error::Other("Install lock poisoned".into()))?;
-    let uuid = packs::read_manifest(&path).map(|manifest| manifest.uuid());
+    let manifest = packs::read_manifest(&path);
     std::fs::remove_dir_all(&path)?;
-    if let Some(uuid) = uuid {
+    if let Some(manifest) = manifest {
         let data_dir = data_dir(&app)?;
         let mut records = Records::load(&data_dir);
-        records.remove(&uuid);
+        records.remove(&manifest.uuid(), &manifest.version());
         records.save(&data_dir)?;
     }
     Ok(())
@@ -556,6 +587,7 @@ pub fn run() {
             find_minecraft,
             list_installed,
             install_release,
+            list_installed_everywhere,
             install_file,
             world_import,
             world_set_pack,

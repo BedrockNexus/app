@@ -1052,6 +1052,55 @@ pub fn com_mojang(app: &AppHandle, id: Option<&str>) -> Result<PathBuf> {
     }
 }
 
+/// One place worlds live, with every version and setup that plays there.
+/// Versions without their own worlds share the main place.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    /// Empty when no version is known and packs are read from the game's
+    /// default folder.
+    pub ids: Vec<String>,
+    pub packs: Vec<crate::packs::InstalledPack>,
+}
+
+pub fn places(
+    app: &AppHandle,
+    list: impl Fn(&Path) -> Vec<crate::packs::InstalledPack>,
+) -> Result<Vec<Place>> {
+    let overview = overview(app)?;
+    let mut places: Vec<(PathBuf, Place)> = Vec::new();
+    for version in &overview.versions {
+        let Ok((_, root)) = data_root(app, &version.id) else {
+            continue;
+        };
+        if let Some((_, place)) = places.iter_mut().find(|(seen, _)| *seen == root) {
+            place.ids.push(version.id.clone());
+            continue;
+        }
+        let packs = list(&data::shared_com_mojang(&root));
+        places.push((
+            root,
+            Place {
+                ids: vec![version.id.clone()],
+                packs,
+            },
+        ));
+    }
+    if places.is_empty()
+        && let Ok(primary) = crate::minecraft::primary()
+    {
+        let packs = list(&primary);
+        places.push((
+            primary,
+            Place {
+                ids: Vec::new(),
+                packs,
+            },
+        ));
+    }
+    Ok(places.into_iter().map(|(_, place)| place).collect())
+}
+
 pub fn copy_worlds(app: &AppHandle, from: &str, to: &str) -> Result<usize> {
     if system::game_running() {
         return Err(Error::Other("Close Minecraft first.".into()));
