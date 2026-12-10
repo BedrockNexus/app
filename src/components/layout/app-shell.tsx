@@ -12,6 +12,7 @@ import {
 	useRouterState,
 } from '@tanstack/react-router'
 import { AccountButton } from '@/components/account/account-button'
+import { ContentDialogsHost } from '@/components/content/content-dialogs'
 import {
 	FriendsPanelProvider,
 	useFriendRequests,
@@ -274,6 +275,7 @@ export function AppShell() {
 					<Outlet />
 				</main>
 			</div>
+			<ContentDialogsHost />
 		</FriendsPanelProvider>
 	)
 }

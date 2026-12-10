@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
+import { openAddToWorld } from '@/components/content/content-dialogs'
 import { useSelectedVersion } from '@/hooks/use-versions'
 import {
 	type InstallProgress,
@@ -62,16 +63,28 @@ export function useInstall(versionId?: string | null) {
 			return installRelease(request, target)
 		},
 		onSuccess: (result, request) => {
-			const kinds = new Set(result.packs.map((pack) => pack.kind))
-			const where = [
-				kinds.has('behavior') ? 'behavior packs' : null,
-				kinds.has('resource') ? 'resource packs' : null,
-				kinds.has('skin') ? 'skin packs' : null,
-			]
-				.filter(Boolean)
-				.join(' and ')
+			const forWorlds = result.packs.filter(
+				(pack) => pack.kind !== 'skin',
+			)
+			const onlyResource = forWorlds.every(
+				(pack) => pack.kind === 'resource',
+			)
 			toast.success(`Installed ${request.name} ${request.version}`, {
-				description: `Turn it on in a world's ${where || 'pack'} settings in Minecraft.`,
+				description: forWorlds.length
+					? onlyResource
+						? 'Use it in every world, or only in some.'
+						: 'Add-ons work in the worlds they’re turned on in.'
+					: undefined,
+				action:
+					target && forWorlds.length
+						? {
+								label: onlyResource
+									? 'Choose worlds'
+									: 'Add to a world',
+								onClick: () =>
+									openAddToWorld(target, forWorlds),
+							}
+						: undefined,
 			})
 			queryClient.invalidateQueries({ queryKey: installedQueryKey })
 		},

@@ -15,7 +15,9 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
 import { SaveButton } from '@/components/account/save-button'
+import { InstallToPicker } from '@/components/content/content-dialogs'
 import { GalleryGrid } from '@/components/detail/gallery-grid'
 import {
 	DetailMissing,
@@ -41,6 +43,7 @@ import {
 	TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useInstalledVersion } from '@/hooks/use-installed'
+import { useSelectedVersion, useVersions } from '@/hooks/use-versions'
 import {
 	type ContentDetail,
 	type ContentRelease,
@@ -55,6 +58,7 @@ import {
 } from '@/lib/api/queries'
 import { formatBytes, formatRelative } from '@/lib/format'
 import { openExternal } from '@/lib/open'
+import type { VersionInfo } from '@/lib/versions'
 import { type ProjectTab, projectRoute } from '@/router'
 
 const TYPE_LABELS: Record<ContentSection, string> = {
@@ -117,11 +121,16 @@ function Hero({
 	project,
 	latest,
 	installedVersion,
+	target,
+	onTargetChange,
 }: {
 	section: ContentSection
 	project: ContentDetail
 	latest: ContentRelease | undefined
 	installedVersion: string | null
+	/** Where Install puts it. */
+	target: VersionInfo | null
+	onTargetChange: (id: string) => void
 }) {
 	const owner = project.owner
 	const profile = owner ? ownerUrl(owner) : null
@@ -224,6 +233,7 @@ function Hero({
 								name={project.name}
 								release={latest}
 								section={section}
+								versionId={target?.id ?? null}
 							/>
 							<SaveButton
 								id={project.id}
@@ -257,6 +267,11 @@ function Hero({
 								))}
 							</p>
 						) : null}
+						<InstallToPicker
+							className="justify-center self-center"
+							onChange={onTargetChange}
+							value={target}
+						/>
 						{installedVersion ? (
 							<p className="text-center font-medium text-online text-sm">
 								Installed{' '}
@@ -478,7 +493,13 @@ export function ProjectPage() {
 		...contentReviewsQuery(section, id),
 		enabled: tab === 'reviews',
 	})
-	const installedVersion = useInstalledVersion(id)
+	const versions = useVersions()
+	const selected = useSelectedVersion()
+	const [targetId, setTargetId] = useState<string | null>(null)
+	const target =
+		versions.data?.versions.find((version) => version.id === targetId) ??
+		selected
+	const installedVersion = useInstalledVersion(id, target?.id ?? null)
 
 	if (detail.isPending) {
 		return <DetailSkeleton section={section} />
@@ -517,6 +538,7 @@ export function ProjectPage() {
 						name={project.name}
 						releases={releases.data}
 						section={section}
+						versionId={target?.id ?? null}
 					/>
 				)
 			case 'reviews':
@@ -544,8 +566,10 @@ export function ProjectPage() {
 			<Hero
 				installedVersion={installedVersion}
 				latest={latest}
+				onTargetChange={setTargetId}
 				project={project}
 				section={section}
+				target={target}
 			/>
 			<div className="grid gap-7 px-8 pt-7 pb-14 xl:grid-cols-[minmax(0,1fr)_18rem]">
 				<div className="flex min-w-0 flex-col gap-6">

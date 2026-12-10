@@ -70,6 +70,31 @@ fn emit(app: &AppHandle, id: &str, stage: &str, received: u64, total: Option<u64
     );
 }
 
+/// A pack file picked on this PC: a real file, of a pack type, not huge.
+pub fn check_local(path: &Path) -> Result<()> {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let lower = name.to_ascii_lowercase();
+    if ![".mcpack", ".mcaddon", ".zip"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+    {
+        return Err(Error::Other(format!(
+            "{name} isn't a pack. Add .mcpack, .mcaddon or .zip files."
+        )));
+    }
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() {
+        return Err(Error::Other(format!("{name} isn't a file.")));
+    }
+    if meta.len() > MAX_DOWNLOAD_BYTES {
+        return Err(Error::TooLarge);
+    }
+    Ok(())
+}
+
 pub fn check_url(url: &str) -> Result<()> {
     let prefix = format!("{API_ORIGIN}/v1/");
     if url.starts_with(&prefix) && !url.contains("..") {

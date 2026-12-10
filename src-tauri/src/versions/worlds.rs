@@ -17,6 +17,9 @@ const MAX_ICON: u64 = 512 * 1024;
 const MAX_SCREENSHOT: u64 = 12 * 1024 * 1024;
 /// How much of the end of a log is shown.
 const LOG_TAIL: u64 = 512 * 1024;
+/// Limits for an imported `.mcworld`, so a bad file can't fill the disk.
+const MAX_WORLD_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+const MAX_WORLD_ENTRIES: usize = 200_000;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +32,8 @@ pub struct World {
     pub modified: Option<DateTime<Utc>>,
     /// Behavior and resource packs the world turns on.
     pub packs: usize,
+    /// Their uuids, lowercase.
+    pub pack_ids: Vec<String>,
     /// JPEG as a data URL, when the world has an icon.
     pub icon: Option<String>,
 }
@@ -123,6 +128,7 @@ pub fn list(set_root: &Path) -> Vec<World> {
                 modified: modified(&level).or_else(|| modified(&path)),
                 packs: count_entries(&path.join("world_behavior_packs.json"))
                     + count_entries(&path.join("world_resource_packs.json")),
+                pack_ids: crate::packs::world_pack_ids(&path),
                 icon: icon(&path),
                 path: super::system::plain(&path),
                 folder,
@@ -220,6 +226,85 @@ pub fn export(set_root: &Path, world_folder: &str, folder: &Path) -> Result<Path
     add_dir(&mut zip, &world, &world, options)?;
     zip.finish()?;
     Ok(path)
+}
+
+/// Unpacks a `.mcworld` into the worlds folder of the player who played
+/// last; returns the new world's folder name.
+pub fn import(set_root: &Path, mcworld: &Path) -> Result<String> {
+    use std::io::Read;
+    let parent = data::world_dirs(set_root)
+        .into_iter()
+        .max_by_key(|dir| {
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| entry.ok())
+                .filter_map(|entry| modified(&entry.path()))
+                .max()
+        })
+        .ok_or_else(|| {
+            Error::Other(
+                "Open this version of Minecraft once first, so it has a worlds folder.".into(),
+            )
+        })?;
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(mcworld)?)?;
+    if archive.len() > MAX_WORLD_ENTRIES {
+        return Err(Error::TooLarge);
+    }
+    let mut names = Vec::with_capacity(archive.len());
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index)?;
+        names.push(entry.enclosed_name().filter(|_| !entry.is_symlink()));
+    }
+    // The world's root holds level.dat; some tools zip the folder itself.
+    let root = names
+        .iter()
+        .flatten()
+        .filter(|path| path.file_name().is_some_and(|name| name == "level.dat"))
+        .min_by_key(|path| path.components().count())
+        .and_then(|path| path.parent().map(Path::to_path_buf))
+        .ok_or_else(|| Error::InvalidArchive("it has no level.dat, so it isn't a world".into()))?;
+
+    let stamp = Utc::now().timestamp_nanos_opt().unwrap_or_default() as u64;
+    let mut folder = format!("{:012x}", stamp & 0xffff_ffff_ffff);
+    while parent.join(&folder).exists() {
+        folder.push('0');
+    }
+    let staging = parent.join(format!(".{folder}.importing"));
+    let result = (|| -> Result<()> {
+        std::fs::create_dir_all(&staging)?;
+        let mut written = 0u64;
+        for (index, name) in names.iter().enumerate() {
+            let Some(relative) = name.as_ref().and_then(|name| name.strip_prefix(&root).ok())
+            else {
+                continue;
+            };
+            if relative.as_os_str().is_empty() {
+                continue;
+            }
+            let mut entry = archive.by_index(index)?;
+            let target = staging.join(relative);
+            if entry.is_dir() {
+                std::fs::create_dir_all(&target)?;
+                continue;
+            }
+            if let Some(dir) = target.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let mut out = std::fs::File::create(&target)?;
+            let remaining = MAX_WORLD_BYTES.saturating_sub(written);
+            written += std::io::copy(&mut (&mut entry).take(remaining + 1), &mut out)?;
+            if written > MAX_WORLD_BYTES {
+                return Err(Error::TooLarge);
+            }
+        }
+        std::fs::rename(&staging, parent.join(&folder))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    result.map(|()| folder)
 }
 
 fn add_dir(
@@ -442,6 +527,32 @@ mod tests {
                 .file_names()
                 .any(|name| name.is_ok_and(|name| name == "levelname.txt"))
         );
+    }
+
+    #[test]
+    fn imports_an_exported_world_as_a_new_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("set");
+        let original = world(&root, "w1", "Castle");
+        std::fs::write(original.join("level.dat"), [1, 2, 3]).unwrap();
+        let file = export(&root, "w1", &temp.path().join("out")).unwrap();
+
+        let folder = import(&root, &file).unwrap();
+        assert_ne!(folder, "w1");
+        let list = list(&root);
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|world| world.name == "Castle"));
+        assert_eq!(list[0].pack_ids, ["a"]);
+
+        let not_a_world = temp.path().join("x.mcworld");
+        {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&not_a_world).unwrap());
+            zip.start_file("hello.txt", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.finish().unwrap();
+        }
+        assert!(import(&root, &not_a_world).is_err());
+        assert_eq!(super::list(&root).len(), 2);
     }
 
     #[test]

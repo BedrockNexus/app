@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { open } from '@tauri-apps/plugin-dialog'
 import type { ContentSection } from './api/client'
 
 /** Where Minecraft keeps its packs on this PC (see src-tauri/src/minecraft.rs). */
@@ -72,6 +74,57 @@ export function installRelease(
 	versionId: string | null,
 ) {
 	return invoke<InstallResult>('install_release', { request, versionId })
+}
+
+/** Installs a .mcpack, .mcaddon or .zip from this PC. */
+export function installFile(path: string, versionId: string | null) {
+	return invoke<InstallResult>('install_file', { path, versionId })
+}
+
+/** File types "Add from file" takes. */
+export const ADDABLE_EXTENSIONS = ['mcpack', 'mcaddon', 'mcworld', 'zip']
+
+export function fileKind(path: string): 'pack' | 'world' | 'template' | null {
+	const ext = path.split('.').pop()?.toLowerCase() ?? ''
+	if (ext === 'mcworld') return 'world'
+	if (ext === 'mctemplate') return 'template'
+	return ['mcpack', 'mcaddon', 'zip'].includes(ext) ? 'pack' : null
+}
+
+export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
+
+/** Opens Windows' file picker for packs and worlds. */
+export async function pickContentFiles() {
+	const picked = await open({
+		multiple: true,
+		title: 'Add packs or worlds',
+		filters: [
+			{
+				name: 'Minecraft packs and worlds',
+				extensions: ADDABLE_EXTENSIONS,
+			},
+		],
+	})
+	return picked ?? []
+}
+
+export type DropEvent =
+	| { type: 'over' }
+	| { type: 'drop'; paths: string[] }
+	| { type: 'leave' }
+
+/** Files dragged onto the window from Explorer. */
+export function onFileDrop(handler: (event: DropEvent) => void) {
+	return getCurrentWebview().onDragDropEvent((event) => {
+		const payload = event.payload
+		if (payload.type === 'drop') {
+			handler({ type: 'drop', paths: payload.paths })
+		} else if (payload.type === 'leave') {
+			handler({ type: 'leave' })
+		} else {
+			handler({ type: 'over' })
+		}
+	})
 }
 
 export function uninstallPack(path: string, versionId: string | null) {

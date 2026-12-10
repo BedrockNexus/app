@@ -271,6 +271,8 @@ export interface WorldInfo {
 	size: number
 	modified: string | null
 	packs: number
+	/** The packs it turns on, as lowercase uuids. */
+	packIds: string[]
 	icon: string | null
 }
 
@@ -290,6 +292,21 @@ export interface LogFileInfo {
 
 export function listWorlds(id: string) {
 	return invoke<WorldInfo[]>('setup_worlds', { id })
+}
+
+/** Unpacks a .mcworld from this PC; returns the new world's folder. */
+export function importWorld(id: string, path: string) {
+	return invoke<string>('world_import', { id, path })
+}
+
+/** Turns a pack on or off in a world; returns how many packs it gained. */
+export function setWorldPack(
+	id: string,
+	folder: string,
+	path: string,
+	on: boolean,
+) {
+	return invoke<number>('world_set_pack', { id, folder, path, on })
 }
 
 export function deleteWorld(id: string, folder: string) {

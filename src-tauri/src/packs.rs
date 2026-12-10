@@ -32,6 +32,15 @@ pub struct Manifest {
     pub header: Header,
     #[serde(default)]
     pub modules: Vec<Module>,
+    #[serde(default)]
+    pub dependencies: Vec<Dependency>,
+}
+
+/// Another pack this one needs. Script modules (`module_name`) have no uuid.
+#[derive(Debug, Deserialize)]
+pub struct Dependency {
+    #[serde(default)]
+    pub uuid: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -89,6 +98,18 @@ impl Manifest {
 
     pub fn uuid(&self) -> String {
         self.header.uuid.trim().to_lowercase()
+    }
+
+    /// The version as the game writes it in pack lists: `[1, 2, 3]`.
+    pub fn version_array(&self) -> Vec<serde_json::Value> {
+        match &self.header.version {
+            serde_json::Value::Array(parts) => parts.clone(),
+            serde_json::Value::String(text) => text
+                .split('.')
+                .map(|part| part.trim().parse::<u64>().unwrap_or(0).into())
+                .collect(),
+            _ => vec![1.into(), 0.into(), 0.into()],
+        }
     }
 }
 
@@ -263,10 +284,7 @@ fn world_pack_counts(users: &[PathBuf]) -> std::collections::HashMap<String, usi
 pub fn set_global(com_mojang: &Path, pack_dir: &Path, on: bool) -> crate::error::Result<()> {
     let manifest = read_manifest(pack_dir).ok_or(crate::error::Error::NotAPack)?;
     let uuid = manifest.uuid();
-    let version: Vec<serde_json::Value> = match &manifest.header.version {
-        serde_json::Value::Array(parts) => parts.clone(),
-        _ => vec![1.into(), 0.into(), 0.into()],
-    };
+    let version = manifest.version_array();
     let users = user_dirs(com_mojang);
     if users.is_empty() {
         return Err(crate::error::Error::Other(
@@ -299,6 +317,132 @@ pub fn set_global(com_mojang: &Path, pack_dir: &Path, on: bool) -> crate::error:
     Ok(())
 }
 
+fn world_file(world: &Path, kind: PackKind) -> Option<PathBuf> {
+    match kind {
+        PackKind::Behavior => Some(world.join("world_behavior_packs.json")),
+        PackKind::Resource => Some(world.join("world_resource_packs.json")),
+        PackKind::Skin => None,
+    }
+}
+
+/// The packs a world turns on, as lowercase uuids.
+pub fn world_pack_ids(world: &Path) -> Vec<String> {
+    [PackKind::Behavior, PackKind::Resource]
+        .into_iter()
+        .filter_map(|kind| world_file(world, kind))
+        .flat_map(|file| read_refs(&file))
+        .map(|pack| pack.pack_id.trim().to_lowercase())
+        .collect()
+}
+
+/// Installed packs by uuid, for finding a pack's dependencies.
+fn installed_by_uuid(com_mojang: &Path) -> std::collections::HashMap<String, (PathBuf, PackKind)> {
+    let mut found = std::collections::HashMap::new();
+    for (folder, default_kind) in crate::minecraft::PACK_DIRS {
+        let Ok(entries) = std::fs::read_dir(com_mojang.join(folder)) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let dir = entry.path();
+            if let Some(manifest) = read_manifest(&dir) {
+                let kind = manifest.kind().unwrap_or(*default_kind);
+                found.entry(manifest.uuid()).or_insert((dir, kind));
+            }
+        }
+    }
+    found
+}
+
+fn write_refs(path: &Path, refs: &[PackRef]) -> crate::error::Result<()> {
+    let text = serde_json::to_string_pretty(refs)
+        .map_err(|error| crate::error::Error::Other(error.to_string()))?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, text)?;
+    std::fs::rename(temp, path)?;
+    Ok(())
+}
+
+/// Turns a pack on or off in one world. Turning a behavior pack on also
+/// turns on the installed packs it depends on (usually its resource pack).
+/// Returns how many packs the world gained.
+pub fn set_world_pack(
+    com_mojang: &Path,
+    world: &Path,
+    pack_dir: &Path,
+    on: bool,
+) -> crate::error::Result<usize> {
+    let manifest = read_manifest(pack_dir).ok_or(crate::error::Error::NotAPack)?;
+    let kind = manifest.kind().unwrap_or(PackKind::Resource);
+    if world_file(world, kind).is_none() {
+        return Err(crate::error::Error::Other(
+            "Skin packs aren't added to worlds.".into(),
+        ));
+    }
+    let mut wanted = vec![(manifest.uuid(), manifest.version_array(), kind)];
+    if on {
+        let installed = installed_by_uuid(com_mojang);
+        for dependency in &manifest.dependencies {
+            let Some(uuid) = dependency
+                .uuid
+                .as_deref()
+                .map(|id| id.trim().to_lowercase())
+            else {
+                continue;
+            };
+            if let Some((dir, kind)) = installed.get(&uuid)
+                && let Some(found) = read_manifest(dir)
+                && world_file(world, *kind).is_some()
+            {
+                wanted.push((uuid, found.version_array(), *kind));
+            }
+        }
+    }
+
+    let mut added = 0;
+    for file_kind in [PackKind::Behavior, PackKind::Resource] {
+        let entries: Vec<_> = wanted
+            .iter()
+            .filter(|(_, _, kind)| *kind == file_kind)
+            .collect();
+        // Only the pack itself is removed; its dependencies may serve others.
+        let entries: Vec<_> = if on {
+            entries
+        } else {
+            entries.into_iter().take(1).collect()
+        };
+        if entries.is_empty() {
+            continue;
+        }
+        let path = world_file(world, file_kind).expect("behavior and resource have files");
+        let mut refs = read_refs(&path);
+        for (uuid, version, _) in entries {
+            let had = refs
+                .iter()
+                .any(|pack| pack.pack_id.trim().to_lowercase() == *uuid);
+            if on {
+                if had {
+                    continue;
+                }
+                let mut rest = serde_json::Map::new();
+                rest.insert("version".into(), serde_json::Value::Array(version.clone()));
+                // The first entry wins when packs overlap.
+                refs.insert(
+                    0,
+                    PackRef {
+                        pack_id: uuid.clone(),
+                        rest,
+                    },
+                );
+                added += 1;
+            } else {
+                refs.retain(|pack| pack.pack_id.trim().to_lowercase() != *uuid);
+            }
+        }
+        write_refs(&path, &refs)?;
+    }
+    Ok(added)
+}
+
 /// True when `path` is a direct child of one of com.mojang's pack folders.
 pub fn is_pack_dir(com_mojang: &Path, path: &Path) -> bool {
     let Ok(path) = path.canonicalize() else {
@@ -315,6 +459,59 @@ pub fn is_pack_dir(com_mojang: &Path, path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write_pack(dir: &Path, uuid: &str, module: &str, depends_on: Option<&str>) {
+        std::fs::create_dir_all(dir).unwrap();
+        let dependencies = depends_on
+            .map(|id| format!(r#", "dependencies": [{{ "uuid": "{id}", "version": [1, 0, 0] }}, {{ "module_name": "@minecraft/server", "version": "1.0.0" }}]"#))
+            .unwrap_or_default();
+        std::fs::write(
+            dir.join("manifest.json"),
+            format!(r#"{{ "format_version": 2, "header": {{ "name": "P", "uuid": "{uuid}", "version": [1, 2, 0] }}, "modules": [{{ "type": "{module}" }}]{dependencies} }}"#),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn adds_a_behavior_pack_with_its_resource_pack_to_a_world() {
+        let temp = tempfile::tempdir().unwrap();
+        let com_mojang = temp.path().join("com.mojang");
+        let bp = com_mojang.join("behavior_packs").join("bp");
+        write_pack(
+            &bp,
+            "AAAA0000-0000-4000-8000-000000000001",
+            "data",
+            Some("bbbb0000-0000-4000-8000-000000000002"),
+        );
+        write_pack(
+            &com_mojang.join("resource_packs").join("rp"),
+            "bbbb0000-0000-4000-8000-000000000002",
+            "resources",
+            None,
+        );
+        let world = temp.path().join("world");
+        std::fs::create_dir_all(&world).unwrap();
+
+        assert_eq!(set_world_pack(&com_mojang, &world, &bp, true).unwrap(), 2);
+        assert_eq!(set_world_pack(&com_mojang, &world, &bp, true).unwrap(), 0);
+        let mut ids = world_pack_ids(&world);
+        ids.sort();
+        assert_eq!(
+            ids,
+            [
+                "aaaa0000-0000-4000-8000-000000000001",
+                "bbbb0000-0000-4000-8000-000000000002"
+            ]
+        );
+        let text = std::fs::read_to_string(world.join("world_behavior_packs.json")).unwrap();
+        assert!(text.contains("\"version\"") && text.contains('2'));
+
+        set_world_pack(&com_mojang, &world, &bp, false).unwrap();
+        assert_eq!(
+            world_pack_ids(&world),
+            ["bbbb0000-0000-4000-8000-000000000002"]
+        );
+    }
 
     #[test]
     fn parses_manifests_with_comments_and_trailing_commas() {

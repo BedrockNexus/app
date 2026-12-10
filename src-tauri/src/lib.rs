@@ -116,6 +116,70 @@ async fn install_release(
     result
 }
 
+/// Installs a pack file picked on this PC (.mcpack, .mcaddon or .zip).
+#[tauri::command]
+async fn install_file(
+    app: AppHandle,
+    lock: State<'_, InstallLock>,
+    path: PathBuf,
+    version_id: Option<String>,
+) -> Result<InstallResult> {
+    install::check_local(&path)?;
+    let com_mojang = versions::com_mojang(&app, version_id.as_deref())?;
+    std::fs::create_dir_all(&com_mojang)?;
+    let data_dir = data_dir(&app)?;
+    let work = app.path().app_cache_dir()?.join("installs").join(format!(
+        "file-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_millis()
+    ));
+    std::fs::create_dir_all(&work)?;
+    let staged = tauri::async_runtime::spawn_blocking({
+        let work = work.clone();
+        move || install::stage(&path, &work)
+    })
+    .await
+    .map_err(|error| Error::Other(error.to_string()));
+    let result = (|| {
+        let staged = staged??;
+        let _guard = lock
+            .0
+            .lock()
+            .map_err(|_| Error::Other("Install lock poisoned".into()))?;
+        let placed = install::place(&com_mojang, staged)?;
+        // A file from this PC replaces whatever BedrockNexus installed before.
+        let mut records = Records::load(&data_dir);
+        for pack in &placed {
+            records.remove(&pack.uuid);
+        }
+        records.save(&data_dir)?;
+        Ok::<_, Error>(InstallResult { packs: placed })
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+#[tauri::command]
+async fn world_import(app: AppHandle, id: String, path: PathBuf) -> Result<String> {
+    blocking(move || versions::import_world(&app, &id, &path)).await
+}
+
+#[tauri::command]
+async fn world_set_pack(
+    app: AppHandle,
+    lock: State<'_, InstallLock>,
+    id: String,
+    folder: String,
+    path: PathBuf,
+    on: bool,
+) -> Result<usize> {
+    let _guard = lock
+        .0
+        .lock()
+        .map_err(|_| Error::Other("Install lock poisoned".into()))?;
+    versions::set_world_pack(&app, &id, &folder, &path, on)
+}
+
 #[tauri::command]
 fn uninstall_pack(
     app: AppHandle,
@@ -444,6 +508,7 @@ async fn setup_log_read(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(InstallLock::default())
         .manage(account::AccountState::default())
         .manage(presence::PresenceState::default())
@@ -458,6 +523,9 @@ pub fn run() {
             find_minecraft,
             list_installed,
             install_release,
+            install_file,
+            world_import,
+            world_set_pack,
             uninstall_pack,
             reveal_path,
             account_has_session,

@@ -32,12 +32,15 @@ export function ReleaseList({
 	name,
 	releases,
 	installedVersion,
+	versionId,
 }: {
 	section: ContentSection
 	id: string
 	name: string
 	releases: ContentRelease[] | undefined
 	installedVersion: string | null
+	/** The game version to install into; the one picked next to Play by default. */
+	versionId?: string | null
 }) {
 	const [gameVersion, setGameVersion] = useState<string | null>(null)
 	const [expanded, setExpanded] = useState<string | null>(null)
@@ -178,6 +181,7 @@ export function ReleaseList({
 										section={section}
 										size="default"
 										variant="outline"
+										versionId={versionId}
 									/>
 								</div>
 								{open ? (

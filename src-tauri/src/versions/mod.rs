@@ -1586,6 +1586,39 @@ fn close_game_first() -> Result<()> {
     Ok(())
 }
 
+/// Unpacks a `.mcworld` from this PC into a version or setup.
+pub fn import_world(app: &AppHandle, id: &str, file: &Path) -> Result<String> {
+    let is_world = file
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mcworld"));
+    if !is_world || !file.is_file() {
+        return Err(Error::Other("That isn't a .mcworld file.".into()));
+    }
+    worlds::import(&data_root(app, id)?.1, file)
+}
+
+/// Turns a pack on or off in one world of a version or setup.
+pub fn set_world_pack(
+    app: &AppHandle,
+    id: &str,
+    folder: &str,
+    pack: &Path,
+    on: bool,
+) -> Result<usize> {
+    if system::game_running() {
+        return Err(Error::Other(
+            "Close Minecraft first; it rewrites a world's packs while it's open.".into(),
+        ));
+    }
+    let root = data_root(app, id)?.1;
+    let com_mojang = data::shared_com_mojang(&root);
+    if !crate::packs::is_pack_dir(&com_mojang, pack) {
+        return Err(Error::NotAPack);
+    }
+    let world = worlds::find(&root, folder)?;
+    crate::packs::set_world_pack(&com_mojang, &world, pack, on)
+}
+
 pub fn list_worlds(app: &AppHandle, id: &str) -> Result<Vec<worlds::World>> {
     Ok(worlds::list(&data_root(app, id)?.1))
 }

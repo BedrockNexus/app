@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { openAddFromFile } from '@/components/content/content-dialogs'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -1064,10 +1065,17 @@ export function SetupPage() {
 				<div className="flex flex-col gap-3">
 					<div className="flex flex-wrap items-center gap-3">
 						<p className="flex-1 text-muted-foreground text-sm">
-							Add-ons are turned on per world, in the world’s
-							settings in Minecraft. Global resource packs apply
-							to every world in this setup.
+							Add-ons work in the worlds they’re turned on in; use
+							a pack’s menu to add it to a world. Global resource
+							packs apply to every world in this setup.
 						</p>
+						<Button
+							onClick={() => openAddFromFile(setup.id)}
+							size="sm"
+							variant="outline"
+						>
+							Add from file
+						</Button>
 						<Button
 							onClick={() => {
 								setSelectedVersion(setup.id)

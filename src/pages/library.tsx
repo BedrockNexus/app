@@ -1,6 +1,7 @@
 import {
 	Bookmark02Icon,
 	Delete02Icon,
+	FileAddIcon,
 	LinkSquare02Icon,
 	MoreHorizontalIcon,
 	RefreshIcon,
@@ -16,6 +17,10 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { SignInDialog } from '@/components/account/sign-in-dialog'
+import {
+	openAddFromFile,
+	openAddToWorld,
+} from '@/components/content/content-dialogs'
 import { InstallButton } from '@/components/install-button'
 import { ProjectIcon } from '@/components/project-card'
 import { Button } from '@/components/ui/button'
@@ -326,6 +331,15 @@ function PackMenu({
 							}
 						>
 							View page
+						</DropdownMenuItem>
+					) : null}
+					{version && pack.kind !== 'skin' ? (
+						<DropdownMenuItem
+							onClick={() => openAddToWorld(version.id, [pack])}
+						>
+							{pack.kind === 'resource'
+								? 'Choose worlds…'
+								: 'Add to a world…'}
 						</DropdownMenuItem>
 					) : null}
 					{onInstallElsewhere ? (
@@ -912,6 +926,16 @@ export function LibraryPage() {
 					value={version}
 					versions={list}
 				/>
+				{isTauri() ? (
+					<Button
+						className="h-12"
+						onClick={() => openAddFromFile(version?.id ?? null)}
+						variant="outline"
+					>
+						<HugeiconsIcon icon={FileAddIcon} />
+						Add from file
+					</Button>
+				) : null}
 			</header>
 			<div
 				aria-label="Library"

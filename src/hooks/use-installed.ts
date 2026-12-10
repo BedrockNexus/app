@@ -15,8 +15,9 @@ export function useInstalledPacks(versionId?: string | null) {
 	})
 }
 
-/** The version of a listing this app installed in the picked game version. */
-export function useInstalledVersion(id: string) {
-	const { data } = useInstalledPacks()
+/** The version of a listing this app installed in a game version (the one
+ * picked next to Play by default). */
+export function useInstalledVersion(id: string, versionId?: string | null) {
+	const { data } = useInstalledPacks(versionId)
 	return data?.find((pack) => pack.source?.id === id)?.source?.version ?? null
 }
