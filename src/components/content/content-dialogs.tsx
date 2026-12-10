@@ -51,6 +51,7 @@ import { cn } from '@/lib/utils'
 import {
 	importWorld,
 	listWorlds,
+	removeWorldPack,
 	setWorldPack,
 	type VersionInfo,
 	versionLabel,
@@ -72,6 +73,7 @@ const errorText = (error: unknown) =>
 type Open =
 	| { type: 'add-to-world'; versionId: string; packs: WorldPack[] }
 	| { type: 'add-from-file'; paths: string[]; versionId: string | null }
+	| { type: 'world-packs'; versionId: string; folder: string }
 	| null
 
 let current: Open = null
@@ -87,6 +89,11 @@ export function openAddToWorld(versionId: string, packs: WorldPack[]) {
 	if (usable.length) {
 		set({ type: 'add-to-world', versionId, packs: usable })
 	}
+}
+
+/** Turns packs on and off in one world. */
+export function openWorldPacks(versionId: string, folder: string) {
+	set({ type: 'world-packs', versionId, folder })
 }
 
 /** Adds files from this PC; with no paths it asks for them first. */
@@ -118,6 +125,14 @@ export function ContentDialogsHost() {
 					key={`${open.versionId}-${open.packs.map((p) => p.path).join()}`}
 					onClose={() => set(null)}
 					packs={open.packs}
+					versionId={open.versionId}
+				/>
+			) : null}
+			{open?.type === 'world-packs' ? (
+				<WorldPacksDialog
+					folder={open.folder}
+					key={`${open.versionId}-${open.folder}`}
+					onClose={() => set(null)}
 					versionId={open.versionId}
 				/>
 			) : null}
@@ -575,6 +590,193 @@ function AddToWorldDialog({
 						</ul>
 					)}
 				</div>
+				<DialogFooter>
+					<Button onClick={onClose}>Done</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	)
+}
+
+// --- One world's packs --------------------------------------------------------
+
+function WorldPacksDialog({
+	versionId,
+	folder,
+	onClose,
+}: {
+	versionId: string
+	folder: string
+	onClose: () => void
+}) {
+	const queryClient = useQueryClient()
+	const versions = useVersions()
+	const running = Boolean(versions.data?.running)
+	const worlds = useQuery({
+		queryKey: ['worlds', versionId],
+		queryFn: () => listWorlds(versionId),
+		enabled: isTauri(),
+	})
+	const installed = useInstalledPacks(versionId)
+	const [busy, setBusy] = useState(false)
+	const world = worlds.data?.find((item) => item.folder === folder)
+	const packs = (installed.data ?? []).filter((pack) => pack.kind !== 'skin')
+	const known = new Set(packs.map((pack) => pack.uuid))
+	const missing = (world?.packIds ?? []).filter(
+		(id) => !known.has(id) && !world?.ownPackIds.includes(id),
+	)
+
+	const run = async (work: () => Promise<unknown>) => {
+		setBusy(true)
+		try {
+			await work()
+		} catch (error) {
+			toast.error('Couldn’t change this world’s packs', {
+				description: errorText(error),
+			})
+		}
+		setBusy(false)
+		queryClient.invalidateQueries({ queryKey: ['worlds', versionId] })
+		queryClient.invalidateQueries({ queryKey: installedQueryKey })
+	}
+
+	const section = (kind: PackKind, title: string) => {
+		const list = packs.filter((pack) => pack.kind === kind)
+		if (!list.length) return null
+		return (
+			<div className="flex flex-col gap-1.5">
+				<span className="font-medium text-muted-foreground text-xs">
+					{title}
+				</span>
+				<ul className="flex flex-col divide-y rounded-lg border bg-card">
+					{list.map((pack) => (
+						<li key={pack.path}>
+							<label
+								className="flex cursor-pointer items-center gap-3 px-3 py-2"
+								htmlFor={`wp-${pack.uuid}`}
+							>
+								<ProjectIcon
+									className="size-8 text-sm"
+									name={pack.name}
+									src={pack.icon}
+								/>
+								<span className="flex min-w-0 flex-1 flex-col">
+									<span className="truncate font-medium text-sm">
+										{pack.name}
+									</span>
+									<span className="text-muted-foreground text-xs">
+										v{pack.version}
+									</span>
+								</span>
+								<Switch
+									checked={Boolean(
+										world?.packIds.includes(pack.uuid),
+									)}
+									disabled={busy || running || !world}
+									id={`wp-${pack.uuid}`}
+									onCheckedChange={(on) =>
+										run(() =>
+											setWorldPack(
+												versionId,
+												folder,
+												pack.path,
+												on,
+											),
+										)
+									}
+								/>
+							</label>
+						</li>
+					))}
+				</ul>
+			</div>
+		)
+	}
+
+	return (
+		<Dialog onOpenChange={(open) => !open && onClose()} open>
+			<DialogContent className="max-h-[85vh] overflow-y-auto">
+				<DialogHeader>
+					<DialogTitle>
+						Packs in {world?.name ?? 'this world'}
+					</DialogTitle>
+					<DialogDescription>
+						Turning on an add-on also turns on the packs it needs.
+						The world picks these up the next time it opens.
+					</DialogDescription>
+				</DialogHeader>
+				{running ? (
+					<p className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+						Close Minecraft first. It rewrites a world’s packs while
+						it’s open.
+					</p>
+				) : null}
+				{worlds.isPending || installed.isPending ? (
+					<Skeleton className="h-40" />
+				) : !world ? (
+					<p className="text-muted-foreground text-sm">
+						That world isn’t there any more.
+					</p>
+				) : (
+					<div className="flex flex-col gap-4">
+						{missing.length ? (
+							<div className="flex flex-col gap-1.5">
+								<span className="font-medium text-destructive text-xs">
+									Missing from this version
+								</span>
+								<ul className="flex flex-col divide-y rounded-lg border border-destructive/30 bg-card">
+									{missing.map((id) => (
+										<li
+											className="flex items-center gap-3 px-3 py-2"
+											key={id}
+										>
+											<span className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs">
+												{id}
+											</span>
+											<Button
+												disabled={busy || running}
+												onClick={() =>
+													run(() =>
+														removeWorldPack(
+															versionId,
+															folder,
+															id,
+														),
+													)
+												}
+												size="sm"
+												variant="ghost"
+											>
+												Remove
+											</Button>
+										</li>
+									))}
+								</ul>
+								<span className="text-muted-foreground text-xs">
+									The world asks for these packs but they
+									aren’t installed here. Install them, or
+									remove them from the world.
+								</span>
+							</div>
+						) : null}
+						{world.ownPackIds.length ? (
+							<p className="text-muted-foreground text-xs">
+								{world.ownPackIds.length === 1
+									? '1 pack is'
+									: `${world.ownPackIds.length} packs are`}{' '}
+								stored inside the world itself and always come
+								with it.
+							</p>
+						) : null}
+						{section('behavior', 'Add-ons')}
+						{section('resource', 'Resource packs')}
+						{packs.length === 0 ? (
+							<p className="rounded-lg border border-dashed px-4 py-5 text-muted-foreground text-sm">
+								No packs are installed in this version yet.
+							</p>
+						) : null}
+					</div>
+				)}
 				<DialogFooter>
 					<Button onClick={onClose}>Done</Button>
 				</DialogFooter>

@@ -21,6 +21,7 @@ import {
 	openAddFromFile,
 	openAddToWorld,
 } from '@/components/content/content-dialogs'
+import { Chip } from '@/components/discover/discover-header'
 import { InstallButton } from '@/components/install-button'
 import { ProjectIcon } from '@/components/project-card'
 import { Button } from '@/components/ui/button'
@@ -466,6 +467,9 @@ export function PacksTab({
 		}))
 	const updates = useLatestReleases(sources)
 	const [elsewhere, setElsewhere] = useState<string | null>(null)
+	const [unusedOnly, setUnusedOnly] = useState(false)
+	const [clearing, setClearing] = useState(false)
+	const queryClient = useQueryClient()
 
 	const releaseFor = (id: string) =>
 		updates.data?.find((item) => item.id === id)?.release ?? null
@@ -500,9 +504,34 @@ export function PacksTab({
 			</Empty>
 		)
 	}
+	// Not on in any world and not global: nothing in this version uses it.
+	const unused = packs.data.filter(
+		(pack) =>
+			pack.kind !== 'skin' && pack.worlds === 0 && pack.global !== true,
+	)
+	const showUnused = unusedOnly && unused.length > 0 && !onlyUpdates
 	const list = onlyUpdates
 		? packs.data.filter((pack) => updateFor(pack))
-		: packs.data
+		: showUnused
+			? unused
+			: packs.data
+	const removeUnused = async () => {
+		for (const pack of unused) {
+			try {
+				await uninstallPack(pack.path, version?.id ?? null)
+			} catch (error) {
+				toast.error(`Could not remove ${pack.name}`, {
+					description: String(error),
+				})
+			}
+		}
+		setClearing(false)
+		setUnusedOnly(false)
+		queryClient.invalidateQueries({ queryKey: installedQueryKey })
+		toast.success(
+			`Removed ${unused.length === 1 ? unused[0].name : `${unused.length} unused packs`}`,
+		)
+	}
 	if (list.length === 0) {
 		return (
 			<Empty className="border">
@@ -540,88 +569,160 @@ export function PacksTab({
 		: null
 
 	return (
-		<div className="overflow-hidden rounded-lg border bg-card">
-			{list.map((pack, index) => {
-				const update = updateFor(pack)
-				const listing = lookup.data?.find(
-					(item) => item.uuid === pack.uuid && item.found,
-				)
-				const link = pack.source
-					? { section: pack.source.section, id: pack.source.id }
-					: listing?.id && listing.section
-						? {
-								section: listing.section as ContentSection,
-								id: listing.id,
-							}
-						: null
-				const release = pack.source ? releaseFor(pack.source.id) : null
-				return (
-					<Row
-						detail={packDetail(pack, update?.version ?? null)}
-						first={index === 0}
-						icon={
-							<ProjectIcon
-								className="size-10 text-base"
-								name={pack.name}
-								src={pack.icon}
-							/>
-						}
-						key={pack.path}
-						kind={KIND_LABELS[pack.kind]}
-						name={
-							link ? (
-								<Link
-									className="hover:text-primary"
-									params={link}
-									to="/browse/$section/$id"
-								>
-									{pack.name}
-								</Link>
-							) : (
-								pack.name
-							)
-						}
+		<div className="flex flex-col gap-2.5">
+			{!onlyUpdates && unused.length > 0 ? (
+				<div className="flex flex-wrap items-center gap-2">
+					<Chip
+						pressed={!showUnused}
+						onClick={() => setUnusedOnly(false)}
 					>
-						{update && pack.source ? (
-							<InstallButton
-								id={pack.source.id}
-								installedVersion={pack.source.version}
-								name={pack.name}
-								release={update}
-								section={pack.source.section}
-								size="default"
-								variant="outline"
-								versionId={version?.id ?? null}
-							/>
-						) : null}
-						{!onlyUpdates ? (
-							<GlobalSwitch pack={pack} version={version} />
-						) : null}
-						<PackMenu
-							link={link}
-							onInstallElsewhere={
-								pack.source &&
-								release &&
-								version &&
-								versions.length > 1
-									? () => setElsewhere(pack.path)
-									: null
-							}
-							pack={pack}
-							version={version}
-						/>
-					</Row>
-				)
-			})}
-			{elsewherePack?.source && elsewhereRelease && version ? (
-				<InstallElsewhere
-					current={version}
-					onClose={() => setElsewhere(null)}
-					pack={{ ...elsewherePack, source: elsewherePack.source }}
-					release={elsewhereRelease}
-					versions={versions}
-				/>
+						{`All · ${packs.data.length}`}
+					</Chip>
+					<Chip
+						pressed={showUnused}
+						onClick={() => setUnusedOnly(true)}
+					>
+						{`Not used by any world · ${unused.length}`}
+					</Chip>
+					<span className="flex-1" />
+					{showUnused ? (
+						<Button
+							onClick={() => setClearing(true)}
+							size="sm"
+							variant="outline"
+						>
+							<HugeiconsIcon icon={Delete02Icon} />
+							Remove all unused
+						</Button>
+					) : null}
+				</div>
 			) : null}
+			<div className="overflow-hidden rounded-lg border bg-card">
+				{list.map((pack, index) => {
+					const update = updateFor(pack)
+					const listing = lookup.data?.find(
+						(item) => item.uuid === pack.uuid && item.found,
+					)
+					const link = pack.source
+						? { section: pack.source.section, id: pack.source.id }
+						: listing?.id && listing.section
+							? {
+									section: listing.section as ContentSection,
+									id: listing.id,
+								}
+							: null
+					const release = pack.source
+						? releaseFor(pack.source.id)
+						: null
+					return (
+						<Row
+							detail={packDetail(pack, update?.version ?? null)}
+							first={index === 0}
+							icon={
+								<ProjectIcon
+									className="size-10 text-base"
+									name={pack.name}
+									src={pack.icon}
+								/>
+							}
+							key={pack.path}
+							kind={KIND_LABELS[pack.kind]}
+							name={
+								link ? (
+									<Link
+										className="hover:text-primary"
+										params={link}
+										to="/browse/$section/$id"
+									>
+										{pack.name}
+									</Link>
+								) : (
+									pack.name
+								)
+							}
+						>
+							{update && pack.source ? (
+								<InstallButton
+									id={pack.source.id}
+									installedVersion={pack.source.version}
+									name={pack.name}
+									release={update}
+									section={pack.source.section}
+									size="default"
+									variant="outline"
+									versionId={version?.id ?? null}
+								/>
+							) : null}
+							{!onlyUpdates ? (
+								<GlobalSwitch pack={pack} version={version} />
+							) : null}
+							<PackMenu
+								link={link}
+								onInstallElsewhere={
+									pack.source &&
+									release &&
+									version &&
+									versions.length > 1
+										? () => setElsewhere(pack.path)
+										: null
+								}
+								pack={pack}
+								version={version}
+							/>
+						</Row>
+					)
+				})}
+				{elsewherePack?.source && elsewhereRelease && version ? (
+					<InstallElsewhere
+						current={version}
+						onClose={() => setElsewhere(null)}
+						pack={{
+							...elsewherePack,
+							source: elsewherePack.source,
+						}}
+						release={elsewhereRelease}
+						versions={versions}
+					/>
+				) : null}
+			</div>
+			<Dialog onOpenChange={setClearing} open={clearing}>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>
+							Remove {unused.length} unused pack
+							{unused.length === 1 ? '' : 's'}?
+						</DialogTitle>
+						<DialogDescription>
+							No world in{' '}
+							{version ? versionLabel(version) : 'this version'}{' '}
+							turns {unused.length === 1 ? 'it' : 'these'} on, and{' '}
+							{unused.length === 1
+								? 'it isn’t a global resource pack'
+								: 'they aren’t global resource packs'}
+							. Packs from BedrockNexus can be installed again any
+							time.
+						</DialogDescription>
+					</DialogHeader>
+					<ul className="flex max-h-48 flex-col gap-1 overflow-y-auto text-sm">
+						{unused.map((pack) => (
+							<li className="truncate" key={pack.path}>
+								{pack.name}
+							</li>
+						))}
+					</ul>
+					<DialogFooter>
+						<Button
+							onClick={() => setClearing(false)}
+							variant="outline"
+						>
+							Cancel
+						</Button>
+						<Button onClick={removeUnused} variant="destructive">
+							Remove
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</div>
 	)
 }

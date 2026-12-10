@@ -1619,6 +1619,17 @@ pub fn set_world_pack(
     crate::packs::set_world_pack(&com_mojang, &world, pack, on)
 }
 
+/// Takes a pack out of a world by uuid, e.g. one that isn't installed.
+pub fn remove_world_pack(app: &AppHandle, id: &str, folder: &str, uuid: &str) -> Result<()> {
+    if system::game_running() {
+        return Err(Error::Other(
+            "Close Minecraft first; it rewrites a world's packs while it's open.".into(),
+        ));
+    }
+    let world = worlds::find(&data_root(app, id)?.1, folder)?;
+    crate::packs::remove_world_ref(&world, uuid)
+}
+
 pub fn list_worlds(app: &AppHandle, id: &str) -> Result<Vec<worlds::World>> {
     Ok(worlds::list(&data_root(app, id)?.1))
 }

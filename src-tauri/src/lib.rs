@@ -231,6 +231,39 @@ fn set_pack_global(
     packs::set_global(&com_mojang, &path, on)
 }
 
+/// Global resource packs in a version, highest priority first.
+#[tauri::command]
+fn packs_global_order(app: AppHandle, version_id: Option<String>) -> Result<Vec<String>> {
+    let com_mojang = versions::com_mojang(&app, version_id.as_deref())?;
+    Ok(packs::global_order(&com_mojang))
+}
+
+/// Sets a version's global resource packs and their order in one go.
+#[tauri::command]
+fn packs_set_global_order(
+    app: AppHandle,
+    lock: State<'_, InstallLock>,
+    uuids: Vec<String>,
+    version_id: Option<String>,
+) -> Result<()> {
+    if versions::system::game_running() {
+        return Err(Error::Other(
+            "Close Minecraft first; it rewrites this list while it runs.".into(),
+        ));
+    }
+    let com_mojang = versions::com_mojang(&app, version_id.as_deref())?;
+    let _guard = lock
+        .0
+        .lock()
+        .map_err(|_| Error::Other("Install lock poisoned".into()))?;
+    packs::set_global_packs(&com_mojang, &uuids)
+}
+
+#[tauri::command]
+async fn world_remove_pack(app: AppHandle, id: String, folder: String, uuid: String) -> Result<()> {
+    blocking(move || versions::remove_world_pack(&app, &id, &folder, &uuid)).await
+}
+
 /// Opens a com.mojang folder, or shows a pack folder in Explorer.
 #[tauri::command]
 fn reveal_path(app: AppHandle, path: PathBuf) -> Result<()> {
@@ -526,6 +559,9 @@ pub fn run() {
             install_file,
             world_import,
             world_set_pack,
+            world_remove_pack,
+            packs_global_order,
+            packs_set_global_order,
             uninstall_pack,
             reveal_path,
             account_has_session,

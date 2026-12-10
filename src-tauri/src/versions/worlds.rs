@@ -34,6 +34,8 @@ pub struct World {
     pub packs: usize,
     /// Their uuids, lowercase.
     pub pack_ids: Vec<String>,
+    /// Packs stored inside the world folder itself, lowercase uuids.
+    pub own_pack_ids: Vec<String>,
     /// JPEG as a data URL, when the world has an icon.
     pub icon: Option<String>,
 }
@@ -129,6 +131,7 @@ pub fn list(set_root: &Path) -> Vec<World> {
                 packs: count_entries(&path.join("world_behavior_packs.json"))
                     + count_entries(&path.join("world_resource_packs.json")),
                 pack_ids: crate::packs::world_pack_ids(&path),
+                own_pack_ids: crate::packs::embedded_pack_ids(&path),
                 icon: icon(&path),
                 path: super::system::plain(&path),
                 folder,

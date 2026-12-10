@@ -14,7 +14,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { openAddFromFile } from '@/components/content/content-dialogs'
+import {
+	openAddFromFile,
+	openWorldPacks,
+} from '@/components/content/content-dialogs'
+import { ContentTab } from '@/components/content/content-tab'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -78,7 +82,6 @@ import {
 	versionLabel,
 	type WorldInfo,
 } from '@/lib/versions'
-import { PacksTab } from '@/pages/library'
 import { type SetupTab, setupRoute } from '@/router'
 
 const plural = (count: number, word: string) =>
@@ -236,6 +239,11 @@ function WorldRow({
 					<HugeiconsIcon icon={MoreHorizontalIcon} />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-64">
+					<DropdownMenuItem
+						onClick={() => openWorldPacks(setup.id, world.folder)}
+					>
+						Packs…
+					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => revealPath(world.path)}>
 						<HugeiconsIcon icon={Folder01Icon} />
 						Show in folder
@@ -1065,9 +1073,8 @@ export function SetupPage() {
 				<div className="flex flex-col gap-3">
 					<div className="flex flex-wrap items-center gap-3">
 						<p className="flex-1 text-muted-foreground text-sm">
-							Add-ons work in the worlds they’re turned on in; use
-							a pack’s menu to add it to a world. Global resource
-							packs apply to every world in this setup.
+							Turn packs on per world, set the resource packs
+							every world uses, and clean up packs nothing uses.
 						</p>
 						<Button
 							onClick={() => openAddFromFile(setup.id)}
@@ -1089,11 +1096,7 @@ export function SetupPage() {
 							Find add-ons for this setup
 						</Button>
 					</div>
-					<PacksTab
-						onlyUpdates={false}
-						version={setup}
-						versions={rows}
-					/>
+					<ContentTab rows={rows} setup={setup} />
 				</div>
 			) : tab === 'worlds' ? (
 				<WorldsTab rows={rows} setup={setup} />

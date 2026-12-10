@@ -139,6 +139,16 @@ export function setPackGlobal(
 	return invoke<void>('set_pack_global', { path, on, versionId })
 }
 
+/** Global resource packs in a version, highest priority first (uuids). */
+export function getGlobalOrder(versionId: string | null) {
+	return invoke<string[]>('packs_global_order', { versionId })
+}
+
+/** Makes these the global resource packs, in this order. */
+export function setGlobalOrder(uuids: string[], versionId: string | null) {
+	return invoke<void>('packs_set_global_order', { uuids, versionId })
+}
+
 export function revealPath(path: string) {
 	return invoke<void>('reveal_path', { path })
 }

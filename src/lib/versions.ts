@@ -273,6 +273,8 @@ export interface WorldInfo {
 	packs: number
 	/** The packs it turns on, as lowercase uuids. */
 	packIds: string[]
+	/** Packs stored inside the world folder itself. */
+	ownPackIds: string[]
 	icon: string | null
 }
 
@@ -307,6 +309,11 @@ export function setWorldPack(
 	on: boolean,
 ) {
 	return invoke<number>('world_set_pack', { id, folder, path, on })
+}
+
+/** Takes a pack out of a world by uuid, e.g. one that isn't installed. */
+export function removeWorldPack(id: string, folder: string, uuid: string) {
+	return invoke<void>('world_remove_pack', { id, folder, uuid })
 }
 
 export function deleteWorld(id: string, folder: string) {

@@ -443,6 +443,103 @@ pub fn set_world_pack(
     Ok(added)
 }
 
+/// Global resource packs, highest priority first (the first player's list,
+/// then any others only another player has).
+pub fn global_order(com_mojang: &Path) -> Vec<String> {
+    let mut order: Vec<String> = Vec::new();
+    for user in user_dirs(com_mojang) {
+        for pack in read_refs(&global_file(&user)) {
+            let id = pack.pack_id.trim().to_lowercase();
+            if !order.contains(&id) {
+                order.push(id);
+            }
+        }
+    }
+    order
+}
+
+/// Makes `uuids` the global resource packs, in that order, for every player.
+/// Entries the game wrote keep their extra fields; new ones get the
+/// installed pack's version. Uuids that aren't installed or listed are skipped.
+pub fn set_global_packs(com_mojang: &Path, uuids: &[String]) -> crate::error::Result<()> {
+    let users = user_dirs(com_mojang);
+    if users.is_empty() {
+        return Err(crate::error::Error::Other(
+            "Open this version of Minecraft once first, then try again.".into(),
+        ));
+    }
+    let installed = installed_by_uuid(com_mojang);
+    for user in users {
+        let path = global_file(&user);
+        let mut existing = read_refs(&path);
+        let mut refs = Vec::new();
+        for uuid in uuids {
+            let uuid = uuid.trim().to_lowercase();
+            if refs
+                .iter()
+                .any(|pack: &PackRef| pack.pack_id.trim().to_lowercase() == uuid)
+            {
+                continue;
+            }
+            if let Some(index) = existing
+                .iter()
+                .position(|pack| pack.pack_id.trim().to_lowercase() == uuid)
+            {
+                refs.push(existing.remove(index));
+            } else if let Some(manifest) =
+                installed.get(&uuid).and_then(|(dir, _)| read_manifest(dir))
+            {
+                let mut rest = serde_json::Map::new();
+                rest.insert(
+                    "version".into(),
+                    serde_json::Value::Array(manifest.version_array()),
+                );
+                refs.push(PackRef {
+                    pack_id: uuid,
+                    rest,
+                });
+            }
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        write_refs(&path, &refs)?;
+    }
+    Ok(())
+}
+
+/// Takes a pack out of a world's lists by uuid, even when it isn't installed.
+pub fn remove_world_ref(world: &Path, uuid: &str) -> crate::error::Result<()> {
+    let uuid = uuid.trim().to_lowercase();
+    for kind in [PackKind::Behavior, PackKind::Resource] {
+        let Some(path) = world_file(world, kind) else {
+            continue;
+        };
+        if !path.is_file() {
+            continue;
+        }
+        let mut refs = read_refs(&path);
+        let before = refs.len();
+        refs.retain(|pack| pack.pack_id.trim().to_lowercase() != uuid);
+        if refs.len() != before {
+            write_refs(&path, &refs)?;
+        }
+    }
+    Ok(())
+}
+
+/// Packs stored inside a world folder (`behavior_packs`, `resource_packs`),
+/// as lowercase uuids. The game reads these from the world itself.
+pub fn embedded_pack_ids(world: &Path) -> Vec<String> {
+    ["behavior_packs", "resource_packs"]
+        .iter()
+        .filter_map(|dir| std::fs::read_dir(world.join(dir)).ok())
+        .flat_map(|entries| entries.flatten())
+        .filter_map(|entry| read_manifest(&entry.path()))
+        .map(|manifest| manifest.uuid())
+        .collect()
+}
+
 /// True when `path` is a direct child of one of com.mojang's pack folders.
 pub fn is_pack_dir(com_mojang: &Path, path: &Path) -> bool {
     let Ok(path) = path.canonicalize() else {
@@ -511,6 +608,71 @@ mod tests {
             world_pack_ids(&world),
             ["bbbb0000-0000-4000-8000-000000000002"]
         );
+
+        remove_world_ref(&world, "BBBB0000-0000-4000-8000-000000000002").unwrap();
+        assert!(world_pack_ids(&world).is_empty());
+    }
+
+    #[test]
+    fn sets_global_packs_in_order_keeping_the_games_fields() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Minecraft Bedrock");
+        let com_mojang = root
+            .join("Users")
+            .join("Shared")
+            .join("games")
+            .join("com.mojang");
+        let user = root
+            .join("Users")
+            .join("123")
+            .join("games")
+            .join("com.mojang");
+        write_pack(
+            &com_mojang.join("resource_packs").join("a"),
+            "aaaa0000-0000-4000-8000-000000000001",
+            "resources",
+            None,
+        );
+        write_pack(
+            &com_mojang.join("resource_packs").join("b"),
+            "bbbb0000-0000-4000-8000-000000000002",
+            "resources",
+            None,
+        );
+        std::fs::create_dir_all(user.join("minecraftpe")).unwrap();
+        std::fs::write(
+            user.join("minecraftpe").join("global_resource_packs.json"),
+            r#"[{"pack_id":"aaaa0000-0000-4000-8000-000000000001","subpack":"x","version":[1,0,0]}]"#,
+        )
+        .unwrap();
+
+        assert_eq!(
+            global_order(&com_mojang),
+            ["aaaa0000-0000-4000-8000-000000000001"]
+        );
+        set_global_packs(
+            &com_mojang,
+            &[
+                "bbbb0000-0000-4000-8000-000000000002".into(),
+                "aaaa0000-0000-4000-8000-000000000001".into(),
+                "not-installed".into(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            global_order(&com_mojang),
+            [
+                "bbbb0000-0000-4000-8000-000000000002",
+                "aaaa0000-0000-4000-8000-000000000001"
+            ]
+        );
+        let text =
+            std::fs::read_to_string(user.join("minecraftpe").join("global_resource_packs.json"))
+                .unwrap();
+        assert!(text.contains("\"subpack\": \"x\""));
+
+        set_global_packs(&com_mojang, &[]).unwrap();
+        assert!(global_order(&com_mojang).is_empty());
     }
 
     #[test]
