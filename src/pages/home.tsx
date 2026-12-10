@@ -27,7 +27,9 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
+import { GameUpdateNotice } from '@/components/versions/update-dialog'
 import { useViewer } from '@/hooks/use-account'
+import { useVersionUpdates } from '@/hooks/use-game-updates'
 import { useInstalledPacks } from '@/hooks/use-installed'
 import { useLatestReleases } from '@/hooks/use-updates'
 import {
@@ -433,10 +435,24 @@ function JumpBackIn() {
 	)
 }
 
+/** New game versions for the versions that follow the newest. */
+function GameUpdates() {
+	const updates = useVersionUpdates()
+	if (!updates.data?.length) return null
+	return (
+		<div className="-mt-3 flex flex-col gap-2">
+			{updates.data.map((update) => (
+				<GameUpdateNotice key={update.fromId} update={update} />
+			))}
+		</div>
+	)
+}
+
 export function HomePage() {
 	return (
 		<div className="flex flex-col gap-[26px] px-8 pt-2 pb-10">
 			<PlayHero />
+			<GameUpdates />
 			<FriendsPlaying />
 			<div className="flex flex-wrap gap-5">
 				<UpdatesReady />

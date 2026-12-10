@@ -23,6 +23,8 @@ export interface VersionInfo {
 	fromStore: boolean
 	/** Plays with its own worlds and packs. */
 	ownData: boolean
+	/** Stays on this version: no update is offered for it. */
+	keepVersion: boolean
 	/** Registered with Windows (only the Microsoft Store install is). */
 	registered: boolean
 	isDefault: boolean
@@ -46,6 +48,8 @@ export interface VersionsOverview {
 	defaultId: string | null
 	versionsDir: string
 	running: { edition: Edition; version: string } | null
+	/** Game updates download in the background, ready to install. */
+	autoDownload: boolean
 }
 
 export interface AvailableVersion {
@@ -85,6 +89,7 @@ const EMPTY: VersionsOverview = {
 	defaultId: null,
 	versionsDir: '',
 	running: null,
+	autoDownload: false,
 }
 
 export function getVersions() {
@@ -129,6 +134,40 @@ export function joinInVersion(
 
 export function uninstallVersion(id: string, deleteWorlds: boolean) {
 	return invoke<void>('version_uninstall', { id, deleteWorlds })
+}
+
+/** A newer game version for an installed one that follows the newest. */
+export interface VersionUpdate {
+	fromId: string
+	edition: Edition
+	fromVersion: string
+	toId: string
+	toVersion: string
+	/** Already downloaded, so updating only installs. */
+	downloaded: boolean
+}
+
+export function getVersionUpdates() {
+	return isTauri()
+		? invoke<VersionUpdate[]>('versions_updates')
+		: Promise.resolve([])
+}
+
+export function downloadVersionUpdate(id: string) {
+	return invoke<void>('version_update_download', { id })
+}
+
+/** Installs the newer version and moves everything over; returns its id. */
+export function updateVersion(id: string, keepOld: boolean) {
+	return invoke<string>('version_update', { id, keepOld })
+}
+
+export function setKeepVersion(id: string, keep: boolean) {
+	return invoke<void>('version_set_keep', { id, keep })
+}
+
+export function setAutoDownload(on: boolean) {
+	return invoke<void>('versions_set_auto_download', { on })
 }
 
 export function setDefaultVersion(id: string) {

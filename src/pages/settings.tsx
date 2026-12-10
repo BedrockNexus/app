@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useViewer } from '@/hooks/use-account'
+import { useVersionAction, useVersions } from '@/hooks/use-versions'
 import {
 	type FriendSettings,
 	getBlocked,
@@ -23,6 +24,55 @@ import {
 	updateFriendSettings,
 } from '@/lib/account'
 import { findMinecraft, isTauri, revealPath } from '@/lib/native'
+import { setAutoDownload } from '@/lib/versions'
+
+/** Game updates for the versions installed here (the Store does its own). */
+function GameUpdateSettings() {
+	const versions = useVersions()
+	const action = useVersionAction()
+	const on = versions.data?.autoDownload ?? false
+	return (
+		<section className="flex flex-col gap-3">
+			<div>
+				<h2 className="font-semibold text-lg">Game updates</h2>
+				<p className="text-muted-foreground text-sm">
+					Versions installed here don’t get Microsoft Store updates.
+					When a new version comes out, Home and Versions offer to
+					update, and your worlds and setups move over with it.
+				</p>
+			</div>
+			<label
+				className="flex cursor-pointer items-center gap-4 rounded-lg border bg-card px-4 py-3"
+				htmlFor="auto-download-updates"
+			>
+				<span className="flex min-w-0 flex-1 flex-col">
+					<span className="font-medium">
+						Download game updates automatically
+					</span>
+					<span className="text-muted-foreground text-sm">
+						New versions download in the background, so updating
+						only takes a minute. Installing still asks you first.
+					</span>
+				</span>
+				<Switch
+					checked={on}
+					disabled={!versions.data || action.isPending}
+					id="auto-download-updates"
+					onCheckedChange={(checked) =>
+						action.mutate({
+							run: () => setAutoDownload(checked),
+							done: () =>
+								checked
+									? 'Game updates will download automatically'
+									: 'Game updates won’t download by themselves',
+							failed: 'Couldn’t change that',
+						})
+					}
+				/>
+			</label>
+		</section>
+	)
+}
 
 /** What friends see, and who's blocked. Only when signed in. */
 function FriendSettingsSection() {
@@ -210,6 +260,8 @@ export function SettingsPage() {
 						))
 					)}
 				</section>
+
+				{isTauri() ? <GameUpdateSettings /> : null}
 
 				{viewer.data ? <FriendSettingsSection /> : null}
 

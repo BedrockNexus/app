@@ -22,6 +22,7 @@ import { ProjectIcon } from '@/components/project-card'
 import { SearchInput } from '@/components/search-input'
 import { ProgressBar } from '@/components/version-progress'
 import { useViewer } from '@/hooks/use-account'
+import { useAutoDownloadUpdates } from '@/hooks/use-game-updates'
 import { useInstalledPacks } from '@/hooks/use-installed'
 import { useLatestReleases } from '@/hooks/use-updates'
 import { useAvailableVersions, useVersionProgress } from '@/hooks/use-versions'
@@ -256,6 +257,7 @@ function FriendsButton() {
 }
 
 export function AppShell() {
+	useAutoDownloadUpdates()
 	return (
 		<FriendsPanelProvider>
 			<div className="flex h-full">

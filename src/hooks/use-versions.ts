@@ -64,7 +64,7 @@ function emit() {
 }
 
 let listening = false
-function ensureListening() {
+export function ensureListening() {
 	if (listening || !isTauri()) return
 	listening = true
 	onVersionProgress((event) => {
@@ -172,6 +172,11 @@ export function setSelectedVersion(id: string) {
 }
 
 let memorySelected: string | null = null
+
+/** The id picked next to Play, if any. */
+export function getSelectedVersionId() {
+	return memorySelected ?? readSelected()
+}
 
 /** The version picked next to Play, or the default one. */
 export function useSelectedVersion(): VersionInfo | null {

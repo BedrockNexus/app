@@ -46,6 +46,8 @@ import {
 	DeleteSetupDialog,
 	RenameSetupDialog,
 } from '@/components/versions/setup-dialogs'
+import { GameUpdateNotice } from '@/components/versions/update-dialog'
+import { useUpdateFor } from '@/hooks/use-game-updates'
 import {
 	useAvailableVersions,
 	useInstallVersion,
@@ -68,6 +70,7 @@ import {
 	openVersionData,
 	openVersionsFolder,
 	setDefaultVersion,
+	setKeepVersion,
 	setOwnData,
 	uninstallVersion,
 	type VersionInfo,
@@ -425,6 +428,7 @@ function InstalledCard({
 	const [removing, setRemoving] = useState(false)
 	const [adding, setAdding] = useState(false)
 	const store = version.source === 'store'
+	const update = useUpdateFor(version.baseId)
 	const tone = version.isDefault
 		? 'gold'
 		: version.edition === 'preview'
@@ -466,6 +470,7 @@ function InstalledCard({
 					{version.ownData ? (
 						<Tag tone="green">Own worlds</Tag>
 					) : null}
+					{version.keepVersion ? <Tag>No updates</Tag> : null}
 					{setups.length > 0 ? (
 						<Tag>{`${setups.length + 1} setups`}</Tag>
 					) : null}
@@ -579,6 +584,28 @@ function InstalledCard({
 									: 'Keep its own worlds'}
 							</DropdownMenuItem>
 						) : null}
+						{!store ? (
+							<DropdownMenuItem
+								onClick={() =>
+									action.mutate({
+										run: () =>
+											setKeepVersion(
+												version.id,
+												!version.keepVersion,
+											),
+										done: () =>
+											version.keepVersion
+												? `${versionLabel(version)} will get updates again`
+												: `${versionLabel(version)} stays on this version`,
+										failed: 'Couldn’t change that',
+									})
+								}
+							>
+								{version.keepVersion
+									? 'Get game updates again'
+									: 'Stay on this version'}
+							</DropdownMenuItem>
+						) : null}
 						<DropdownMenuSeparator />
 						{store ? (
 							<DropdownMenuItem
@@ -599,6 +626,9 @@ function InstalledCard({
 					</DropdownMenuContent>
 				</DropdownMenu>
 			</div>
+			{update ? (
+				<GameUpdateNotice className="basis-full" update={update} />
+			) : null}
 			{setups.length > 0 ? (
 				<div className="basis-full overflow-hidden rounded-md border bg-sidebar">
 					{[version, ...setups].map((setup, index) => (
@@ -1067,6 +1097,11 @@ export function VersionsPage() {
 							Add another setup to keep a second set of worlds,
 							packs and options on the same version, like a modded
 							or creator one.
+						</li>
+						<li>
+							Versions installed here don’t get Microsoft Store
+							updates. The app offers each new version and moves
+							your worlds and setups over.
 						</li>
 						<li>One version runs at a time.</li>
 					</ul>

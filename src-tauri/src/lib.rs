@@ -306,6 +306,31 @@ async fn version_uninstall(app: AppHandle, id: String, delete_worlds: bool) -> R
 }
 
 #[tauri::command]
+async fn versions_updates(app: AppHandle) -> Result<Vec<versions::VersionUpdate>> {
+    versions::updates(&app).await
+}
+
+#[tauri::command]
+async fn version_update_download(app: AppHandle, id: String) -> Result<()> {
+    versions::download_update(&app, &id).await
+}
+
+#[tauri::command]
+async fn version_update(app: AppHandle, id: String, keep_old: bool) -> Result<String> {
+    versions::update(&app, &id, keep_old).await
+}
+
+#[tauri::command]
+fn version_set_keep(app: AppHandle, id: String, keep: bool) -> Result<()> {
+    versions::set_keep_version(&app, &id, keep)
+}
+
+#[tauri::command]
+fn versions_set_auto_download(app: AppHandle, on: bool) -> Result<()> {
+    versions::set_auto_download(&app, on)
+}
+
+#[tauri::command]
 fn version_set_default(app: AppHandle, id: String) -> Result<()> {
     versions::set_default(&app, &id)
 }
@@ -451,6 +476,11 @@ pub fn run() {
             version_launch,
             version_join,
             version_uninstall,
+            versions_updates,
+            version_update_download,
+            version_update,
+            version_set_keep,
+            versions_set_auto_download,
             version_set_default,
             version_set_own_data,
             version_copy_worlds,

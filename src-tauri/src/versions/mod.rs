@@ -69,6 +69,9 @@ pub struct InstalledVersion {
     pub own_data: bool,
     /// A copy of what the Microsoft Store had installed.
     pub from_store: bool,
+    /// Stays on this version: no update is offered for it.
+    #[serde(default)]
+    pub keep_version: bool,
     pub size: u64,
     pub installed_at: DateTime<Utc>,
     pub last_played_at: Option<DateTime<Utc>>,
@@ -87,6 +90,9 @@ struct VersionsFile {
     /// Extra setups per version id (the Store's too), besides Main.
     #[serde(default)]
     setups: BTreeMap<String, Vec<Setup>>,
+    /// Download game updates in the background, ready to install.
+    #[serde(default)]
+    auto_download: bool,
 }
 
 #[derive(Default)]
@@ -218,6 +224,8 @@ pub struct VersionInfo {
     pub source: &'static str,
     pub from_store: bool,
     pub own_data: bool,
+    /// Stays on this version: no update is offered for it.
+    pub keep_version: bool,
     pub registered: bool,
     pub is_default: bool,
     pub worlds: usize,
@@ -244,6 +252,7 @@ pub struct Overview {
     pub default_id: Option<String>,
     pub versions_dir: String,
     pub running: Option<RunningInfo>,
+    pub auto_download: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -323,6 +332,7 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
                 source: "store",
                 from_store: true,
                 own_data: false,
+                keep_version: false,
                 registered: true,
                 is_default: false,
                 worlds: root.as_deref().map(data::count_worlds).unwrap_or(0),
@@ -359,6 +369,7 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
                 source: "app",
                 from_store: version.from_store,
                 own_data: version.own_data,
+                keep_version: version.keep_version,
                 registered: is_registered,
                 is_default: false,
                 worlds: root.as_deref().map(data::count_worlds).unwrap_or(0),
@@ -403,6 +414,7 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
         default_id,
         versions_dir: system::plain(&versions_dir(app)?),
         running: running_game(app),
+        auto_download: file.auto_download,
     })
 }
 
@@ -417,12 +429,13 @@ fn push_setups(
     let Some(main) = versions.last() else {
         return;
     };
-    let (edition, version, package_version, source, from_store, registered) = (
+    let (edition, version, package_version, source, from_store, keep_version, registered) = (
         main.edition,
         main.version.clone(),
         main.package_version.clone(),
         main.source,
         main.from_store,
+        main.keep_version,
         main.registered,
     );
     let mut rows = Vec::new();
@@ -440,6 +453,7 @@ fn push_setups(
             source,
             from_store,
             own_data: true,
+            keep_version,
             registered,
             is_default: false,
             worlds: root.as_deref().map(data::count_worlds).unwrap_or(0),
@@ -651,6 +665,7 @@ fn record_kept_copy(file: &mut VersionsFile, edition: Edition, kept: &job::KeptC
         path: kept.path.clone(),
         own_data: false,
         from_store: true,
+        keep_version: false,
         size: kept.size,
         installed_at: Utc::now(),
         last_played_at: None,
@@ -663,11 +678,14 @@ fn record_kept_copy(file: &mut VersionsFile, edition: Edition, kept: &job::KeptC
 }
 
 pub async fn install(app: AppHandle, id: String) -> Result<InstalledVersion> {
-    let entry = available(&app, false)
-        .await?
-        .into_iter()
+    let list = available(&app, false).await?;
+    let entry = list
+        .iter()
         .find(|entry| entry.id == id)
+        .cloned()
         .ok_or_else(|| Error::Other("That version isn't in the list any more.".into()))?;
+    // An older version was picked on purpose, so updates leave it alone.
+    let keep_version = newest(&list, entry.edition).is_some_and(|newest| newest.id != entry.id);
     require_owned(&app, entry.edition)?;
     if read_file(&app)?.find(&id).is_some() {
         return Err(Error::Other("That version is already installed.".into()));
@@ -684,7 +702,7 @@ pub async fn install(app: AppHandle, id: String) -> Result<InstalledVersion> {
         }
         installs.insert(id.clone(), cancel.clone());
     }
-    let result = install_inner(&app, &entry, &cancel).await;
+    let result = install_inner(&app, &entry, keep_version, &cancel).await;
     app.state::<VersionsState>()
         .installs
         .lock()
@@ -700,6 +718,7 @@ pub async fn install(app: AppHandle, id: String) -> Result<InstalledVersion> {
 async fn install_inner(
     app: &AppHandle,
     entry: &AvailableVersion,
+    keep_version: bool,
     cancel: &AtomicBool,
 ) -> Result<InstalledVersion> {
     let versions = versions_dir(app)?;
@@ -758,6 +777,7 @@ async fn install_inner(
                 // Older and newer versions can damage each other's worlds.
                 own_data: true,
                 from_store: false,
+                keep_version,
                 size: result.size,
                 installed_at: Utc::now(),
                 last_played_at: None,
@@ -1140,6 +1160,288 @@ pub fn uninstall(app: &AppHandle, id: &str, delete_worlds: bool) -> Result<()> {
     })
 }
 
+// --- Updates -----------------------------------------------------------------
+//
+// The Store keeps its own install current, but versions installed here (and
+// the copy kept of the Store's) stay put. The newest version of each edition
+// that isn't kept on purpose follows Microsoft's newest release: updating
+// installs that and moves worlds, setups and the default over to it.
+
+fn newest(list: &[AvailableVersion], edition: Edition) -> Option<&AvailableVersion> {
+    list.iter()
+        .filter(|entry| entry.edition == edition)
+        .filter_map(|entry| Some((PackageVersion::parse(&entry.package_version)?, entry)))
+        .max_by_key(|(version, _)| *version)
+        .map(|(_, entry)| entry)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionUpdate {
+    /// The installed version that would be replaced.
+    pub from_id: String,
+    pub edition: Edition,
+    pub from_version: String,
+    pub to_id: String,
+    pub to_version: String,
+    /// Already downloaded, so updating only installs.
+    pub downloaded: bool,
+}
+
+/// The installed version that follows `latest`, if it is behind.
+fn behind<'a>(
+    installed: &'a [InstalledVersion],
+    store: Option<PackageVersion>,
+    latest: &AvailableVersion,
+) -> Option<&'a InstalledVersion> {
+    let latest_version = PackageVersion::parse(&latest.package_version)?;
+    if installed.iter().any(|version| version.id == latest.id) {
+        return None;
+    }
+    let (current_version, current) = installed
+        .iter()
+        .filter(|version| version.edition == latest.edition && !version.keep_version)
+        .filter_map(|version| Some((PackageVersion::parse(&version.package_version)?, version)))
+        .max_by_key(|(version, _)| *version)?;
+    // Playing from the Store's own install: the Store updates that one.
+    if store.is_some_and(|store| store >= current_version) {
+        return None;
+    }
+    (current_version < latest_version).then_some(current)
+}
+
+fn download_path(app: &AppHandle, id: &str) -> Result<PathBuf> {
+    Ok(versions_dir(app)?
+        .join(".downloads")
+        .join(format!("{id}.msixvc")))
+}
+
+pub async fn updates(app: &AppHandle) -> Result<Vec<VersionUpdate>> {
+    let list = available(app, false).await?;
+    let file = read_file(app)?;
+    let mut found = Vec::new();
+    for edition in Edition::ALL {
+        let Some(latest) = newest(&list, edition) else {
+            continue;
+        };
+        let store = system::registered(edition)
+            .unwrap_or_default()
+            .iter()
+            .filter(|package| package.from_store)
+            .map(|package| package.version)
+            .max();
+        if let Some(current) = behind(&file.installed, store, latest) {
+            found.push(VersionUpdate {
+                from_id: current.id.clone(),
+                edition,
+                from_version: current.version.clone(),
+                to_id: latest.id.clone(),
+                to_version: latest.version.clone(),
+                downloaded: download_path(app, &latest.id)?.is_file(),
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// Downloads an update ahead of time, so updating later only installs it.
+pub async fn download_update(app: &AppHandle, id: &str) -> Result<()> {
+    let update = updates(app)
+        .await?
+        .into_iter()
+        .find(|update| update.to_id == id)
+        .ok_or_else(|| Error::Other("There's no update to download.".into()))?;
+    let path = download_path(app, id)?;
+    if path.is_file() {
+        return Ok(());
+    }
+    let entry = available(app, false)
+        .await?
+        .into_iter()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| Error::Other("That version isn't in the list any more.".into()))?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let state = app.state::<VersionsState>();
+        let mut installs = state.installs.lock().unwrap_or_else(|e| e.into_inner());
+        if !installs.is_empty() {
+            return Err(Error::Other(
+                "Another version is installing. Wait for it to finish.".into(),
+            ));
+        }
+        installs.insert(id.to_string(), cancel.clone());
+    }
+    // An update that was downloaded and then overtaken is no use any more.
+    if let Ok(entries) = std::fs::read_dir(path.parent().unwrap_or(&path)) {
+        let prefix = format!("{}-", update.edition.as_str());
+        for entry in entries.filter_map(|e| e.ok()) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(&prefix)
+                && name.ends_with(".msixvc")
+                && name != format!("{id}.msixvc")
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    let result = download(&entry.urls, &path, &cancel, |received, total| {
+        emit(app, id, "downloading", received, total, None)
+    })
+    .await;
+    app.state::<VersionsState>()
+        .installs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(id);
+    match &result {
+        Ok(()) => emit(app, id, "done", 0, None, None),
+        Err(error) => emit(app, id, "error", 0, None, Some(error.to_string())),
+    }
+    result
+}
+
+/// Updates a version: installs the newer one, moves its worlds, setups and
+/// the default over, then removes the old one unless `keep_old` is set (it
+/// then keeps a copy of its worlds and gets no more updates). Returns the
+/// new version's id.
+pub async fn update(app: &AppHandle, from: &str, keep_old: bool) -> Result<String> {
+    let (from, _) = split_ref(from);
+    close_game_first()?;
+    let update = updates(app)
+        .await?
+        .into_iter()
+        .find(|update| update.from_id == from)
+        .ok_or_else(|| Error::Other("There's no update for that version.".into()))?;
+    let old = read_file(app)?
+        .find(from)
+        .cloned()
+        .ok_or_else(|| Error::Other("That version isn't installed.".into()))?;
+    let profiles = profiles_dir(app)?;
+    let kept = data::parked(&profiles, old.edition, &update.to_id);
+    if old.own_data && kept.exists() && data::parked(&profiles, old.edition, &old.id).exists() {
+        if std::fs::read_dir(&kept)?.next().is_some() {
+            return Err(Error::Other(format!(
+                "You kept worlds from an earlier {}. Install it from the list instead; it will have those worlds.",
+                versionish(old.edition, &update.to_version)
+            )));
+        }
+        std::fs::remove_dir(&kept)?;
+    }
+
+    install(app.clone(), update.to_id.clone()).await?;
+
+    let app = app.clone();
+    let to = update.to_id.clone();
+    tauri::async_runtime::spawn_blocking(move || move_to(&app, &old, &to, keep_old))
+        .await
+        .map_err(|error| Error::Other(error.to_string()))??;
+    Ok(update.to_id)
+}
+
+fn versionish(edition: Edition, version: &str) -> String {
+    match edition {
+        Edition::Release => format!("Release {version}"),
+        Edition::Preview => format!("Preview {version}"),
+    }
+}
+
+/// Hands a version's worlds, setups and default over to `to`.
+fn move_to(app: &AppHandle, old: &InstalledVersion, to: &str, keep_old: bool) -> Result<()> {
+    close_game_first()?;
+    // Every data set back in its parked folder, so they can be renamed.
+    restore_main(app);
+    let profiles = profiles_dir(app)?;
+    let edition = old.edition;
+    if read_file(app)?.active(edition) != MAIN {
+        return Err(Error::Other("Close Minecraft first.".into()));
+    }
+
+    let mut renames = Vec::new();
+    if old.own_data {
+        renames.push((old.id.clone(), to.to_string()));
+    }
+    for setup in read_file(app)?.setups.get(&old.id).into_iter().flatten() {
+        renames.push((setup_set(&old.id, &setup.id), setup_set(to, &setup.id)));
+    }
+    for (from_set, to_set) in &renames {
+        let from_dir = data::parked(&profiles, edition, from_set);
+        let to_dir = data::parked(&profiles, edition, to_set);
+        if from_dir.exists() && !to_dir.exists() {
+            std::fs::rename(&from_dir, &to_dir)?;
+        }
+    }
+    if keep_old && old.own_data {
+        let from_dir = data::parked(&profiles, edition, &old.id);
+        std::fs::create_dir_all(&from_dir)?;
+        data::copy_worlds(&data::parked(&profiles, edition, to), &from_dir)?;
+    }
+
+    with_file(app, |file| {
+        hand_over(file, old, to, keep_old);
+        Ok(())
+    })?;
+    if !keep_old {
+        uninstall(app, &old.id, false)?;
+    }
+    Ok(())
+}
+
+/// The record side of an update: setups, worlds choice and default move on.
+fn hand_over(file: &mut VersionsFile, old: &InstalledVersion, to: &str, keep_old: bool) {
+    let moved = file.setups.remove(&old.id).unwrap_or_default();
+    let list = file.setups.entry(to.to_string()).or_default();
+    for mut setup in moved {
+        // Setups kept from an earlier install of `to` may share a name.
+        let name = setup.name.clone();
+        let mut number = 2;
+        while list
+            .iter()
+            .any(|other| other.name.eq_ignore_ascii_case(&setup.name))
+        {
+            setup.name = format!("{name} {number}");
+            number += 1;
+        }
+        list.push(setup);
+    }
+    if list.is_empty() {
+        file.setups.remove(to);
+    }
+    if let Some(new) = file.find_mut(to) {
+        new.own_data = old.own_data;
+        new.last_played_at = old.last_played_at;
+    }
+    if let Some(default) = file.default_id.clone() {
+        let (base, setup) = split_ref(&default);
+        if base == old.id {
+            file.default_id = Some(match setup {
+                Some(setup) => format!("{to}{SETUP_SEP}{setup}"),
+                None => to.to_string(),
+            });
+        }
+    }
+    if keep_old && let Some(stored) = file.find_mut(&old.id) {
+        stored.keep_version = true;
+    }
+}
+
+pub fn set_keep_version(app: &AppHandle, id: &str, keep: bool) -> Result<()> {
+    let (id, _) = split_ref(id);
+    with_file(app, |file| {
+        let version = file
+            .find_mut(id)
+            .ok_or_else(|| Error::Other("That version isn't installed.".into()))?;
+        version.keep_version = keep;
+        Ok(())
+    })
+}
+
+pub fn set_auto_download(app: &AppHandle, on: bool) -> Result<()> {
+    with_file(app, |file| {
+        file.auto_download = on;
+        Ok(())
+    })
+}
+
 // --- Setups ------------------------------------------------------------------
 
 fn file_safe(name: &str) -> String {
@@ -1431,6 +1733,7 @@ mod setup_tests {
             path: PathBuf::from("x"),
             own_data: false,
             from_store: false,
+            keep_version: false,
             size: 0,
             installed_at: Utc::now(),
             last_played_at: None,
@@ -1464,5 +1767,102 @@ mod setup_tests {
             check_setup_name(&file, "release-1.21.12001.0", " Modded ", Some("abc")).unwrap(),
             "Modded"
         );
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    fn installed(id: &str, package: &str, keep: bool) -> InstalledVersion {
+        InstalledVersion {
+            id: id.into(),
+            edition: Edition::Release,
+            version: package.into(),
+            package_version: package.into(),
+            path: PathBuf::from("x"),
+            own_data: true,
+            from_store: false,
+            keep_version: keep,
+            size: 0,
+            installed_at: Utc::now(),
+            last_played_at: None,
+        }
+    }
+
+    fn latest(package: &str) -> AvailableVersion {
+        AvailableVersion {
+            id: format!("release-{package}"),
+            edition: Edition::Release,
+            version: package.into(),
+            package_version: package.into(),
+            urls: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_newest_followed_version_gets_the_update() {
+        let list = vec![
+            installed("release-1.26.6001.0", "1.26.6001.0", false),
+            installed("release-1.26.6501.0", "1.26.6501.0", false),
+            installed("release-1.21.12001.0", "1.21.12001.0", true),
+        ];
+        let found = behind(&list, None, &latest("1.26.7001.0")).unwrap();
+        assert_eq!(found.id, "release-1.26.6501.0");
+    }
+
+    #[test]
+    fn no_update_when_current_kept_or_store_newer() {
+        let kept = vec![installed("release-1.26.6501.0", "1.26.6501.0", true)];
+        assert!(behind(&kept, None, &latest("1.26.7001.0")).is_none());
+
+        let list = vec![installed("release-1.26.6501.0", "1.26.6501.0", false)];
+        assert!(behind(&list, None, &latest("1.26.6501.0")).is_none());
+        let store = PackageVersion::parse("1.26.6501.0");
+        assert!(behind(&list, store, &latest("1.26.7001.0")).is_none());
+
+        let installed_already = vec![
+            installed("release-1.26.6501.0", "1.26.6501.0", false),
+            installed("release-1.26.7001.0", "1.26.7001.0", true),
+        ];
+        assert!(behind(&installed_already, None, &latest("1.26.7001.0")).is_none());
+    }
+
+    #[test]
+    fn setups_and_default_move_to_the_new_version() {
+        let old = installed("release-1.26.6501.0", "1.26.6501.0", false);
+        let mut file = VersionsFile::default();
+        file.installed.push(old.clone());
+        let mut new = installed("release-1.26.7001.0", "1.26.7001.0", false);
+        new.own_data = false;
+        file.installed.push(new);
+        let setup = |id: &str, name: &str| Setup {
+            id: id.into(),
+            name: name.into(),
+            created_at: Utc::now(),
+            last_played_at: None,
+        };
+        file.setups.insert(
+            old.id.clone(),
+            vec![setup("a", "Modded"), setup("b", "Creative")],
+        );
+        file.setups
+            .insert("release-1.26.7001.0".into(), vec![setup("c", "Modded")]);
+        file.default_id = Some("release-1.26.6501.0:b".into());
+
+        hand_over(&mut file, &old, "release-1.26.7001.0", false);
+
+        assert!(!file.setups.contains_key(&old.id));
+        let names: Vec<_> = file.setups["release-1.26.7001.0"]
+            .iter()
+            .map(|setup| setup.name.as_str())
+            .collect();
+        assert_eq!(names, ["Modded", "Modded 2", "Creative"]);
+        assert_eq!(file.default_id.as_deref(), Some("release-1.26.7001.0:b"));
+        assert!(file.find("release-1.26.7001.0").unwrap().own_data);
+        assert!(!file.find(&old.id).unwrap().keep_version);
+
+        hand_over(&mut file, &old, "release-1.26.7001.0", true);
+        assert!(file.find(&old.id).unwrap().keep_version);
     }
 }
