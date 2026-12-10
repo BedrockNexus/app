@@ -165,7 +165,7 @@ pub fn delete(set_root: &Path, folder: &str) -> Result<()> {
 }
 
 /// Copies one world into another data set, under a new folder name if taken.
-pub fn copy(from_root: &Path, folder: &str, to_root: &Path) -> Result<()> {
+pub fn copy(from_root: &Path, folder: &str, to_root: &Path) -> Result<PathBuf> {
     let source = find(from_root, folder)?;
     let relative = source
         .parent()
@@ -179,15 +179,20 @@ pub fn copy(from_root: &Path, folder: &str, to_root: &Path) -> Result<()> {
         target = target_dir.join(format!("{folder}-{n}"));
         n += 1;
     }
-    copy_tree(&source, &target)
+    copy_tree(&source, &target, &[])?;
+    Ok(target)
 }
 
-fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+/// Copies a folder; `skip` names files at its top level to leave out.
+fn copy_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)?.filter_map(|e| e.ok()) {
+        if skip.iter().any(|name| entry.file_name() == *name) {
+            continue;
+        }
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
-            copy_tree(&entry.path(), &target)?;
+            copy_tree(&entry.path(), &target, &[])?;
         } else {
             std::fs::copy(entry.path(), &target)?;
         }
@@ -231,11 +236,9 @@ pub fn export(set_root: &Path, world_folder: &str, folder: &Path) -> Result<Path
     Ok(path)
 }
 
-/// Unpacks a `.mcworld` into the worlds folder of the player who played
-/// last; returns the new world's folder name.
-pub fn import(set_root: &Path, mcworld: &Path) -> Result<String> {
-    use std::io::Read;
-    let parent = data::world_dirs(set_root)
+/// The worlds folder of the player who played last, where new worlds go.
+fn worlds_parent(set_root: &Path) -> Result<PathBuf> {
+    data::world_dirs(set_root)
         .into_iter()
         .max_by_key(|dir| {
             std::fs::read_dir(dir)
@@ -249,8 +252,29 @@ pub fn import(set_root: &Path, mcworld: &Path) -> Result<String> {
             Error::Other(
                 "Open this version of Minecraft once first, so it has a worlds folder.".into(),
             )
-        })?;
-    let mut archive = zip::ZipArchive::new(std::fs::File::open(mcworld)?)?;
+        })
+}
+
+/// A folder name nobody uses yet inside `parent`, like the game's own.
+fn new_folder(parent: &Path) -> String {
+    let stamp = Utc::now().timestamp_nanos_opt().unwrap_or_default() as u64;
+    let mut folder = format!("{:012x}", stamp & 0xffff_ffff_ffff);
+    while parent.join(&folder).exists() || parent.join(format!(".{folder}.importing")).exists() {
+        folder.push('0');
+    }
+    folder
+}
+
+/// Unpacks a `.mcworld` into the worlds folder of the player who played
+/// last; returns the new world's folder name.
+pub fn import(set_root: &Path, mcworld: &Path) -> Result<String> {
+    unpack(mcworld, &worlds_parent(set_root)?)
+}
+
+/// Unpacks a world or world template archive into a new folder in `parent`.
+fn unpack(file: &Path, parent: &Path) -> Result<String> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(file)?)?;
     if archive.len() > MAX_WORLD_ENTRIES {
         return Err(Error::TooLarge);
     }
@@ -268,11 +292,7 @@ pub fn import(set_root: &Path, mcworld: &Path) -> Result<String> {
         .and_then(|path| path.parent().map(Path::to_path_buf))
         .ok_or_else(|| Error::InvalidArchive("it has no level.dat, so it isn't a world".into()))?;
 
-    let stamp = Utc::now().timestamp_nanos_opt().unwrap_or_default() as u64;
-    let mut folder = format!("{:012x}", stamp & 0xffff_ffff_ffff);
-    while parent.join(&folder).exists() {
-        folder.push('0');
-    }
+    let folder = new_folder(parent);
     let staging = parent.join(format!(".{folder}.importing"));
     let result = (|| -> Result<()> {
         std::fs::create_dir_all(&staging)?;
@@ -308,6 +328,133 @@ pub fn import(set_root: &Path, mcworld: &Path) -> Result<String> {
         let _ = std::fs::remove_dir_all(&staging);
     }
     result.map(|()| folder)
+}
+
+/// A world template: the game offers it under Create New, and each new
+/// world made from it starts as a copy.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Template {
+    pub folder: String,
+    pub name: String,
+    pub description: String,
+    pub size: u64,
+    /// JPEG as a data URL, when the template has an icon.
+    pub icon: Option<String>,
+    /// Packs stored inside the template.
+    pub packs: usize,
+}
+
+fn templates_dir(set_root: &Path) -> PathBuf {
+    data::shared_com_mojang(set_root).join("world_templates")
+}
+
+/// `pack.name`-style names are looked up in the template's English texts.
+fn localized(dir: &Path, text: &str) -> String {
+    let text = text.trim();
+    if text.is_empty() || text.contains(' ') || !text.contains('.') {
+        return text.to_string();
+    }
+    std::fs::read_to_string(dir.join("texts").join("en_US.lang"))
+        .ok()
+        .and_then(|lang| {
+            lang.lines().find_map(|line| {
+                let (key, value) = line.split_once('=')?;
+                (key.trim() == text)
+                    .then(|| value.split('#').next().unwrap_or("").trim().to_string())
+            })
+        })
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| text.to_string())
+}
+
+fn plain_text(text: &str) -> String {
+    let mut clean = String::with_capacity(text.len());
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c == '§' {
+            chars.next();
+        } else {
+            clean.push(c);
+        }
+    }
+    clean.trim().to_string()
+}
+
+/// The world templates in a data set.
+pub fn templates(set_root: &Path) -> Vec<Template> {
+    let Ok(entries) = std::fs::read_dir(templates_dir(set_root)) else {
+        return Vec::new();
+    };
+    let mut list: Vec<Template> = entries
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| {
+            !entry.file_name().to_string_lossy().starts_with('.')
+                && entry.path().join("level.dat").is_file()
+        })
+        .map(|entry| {
+            let path = entry.path();
+            let folder = entry.file_name().to_string_lossy().to_string();
+            let manifest = crate::packs::read_manifest(&path);
+            let level_name = std::fs::read_to_string(path.join("levelname.txt"))
+                .ok()
+                .map(|name| name.trim().to_string())
+                .filter(|name| !name.is_empty());
+            let name = manifest
+                .as_ref()
+                .map(|manifest| plain_text(&localized(&path, &manifest.header.name)))
+                .filter(|name| !name.is_empty())
+                .or(level_name)
+                .unwrap_or_else(|| folder.clone());
+            Template {
+                description: manifest
+                    .as_ref()
+                    .map(|manifest| plain_text(&localized(&path, &manifest.header.description)))
+                    .unwrap_or_default(),
+                size: tree_size(&path),
+                icon: icon(&path),
+                packs: crate::packs::embedded_pack_ids(&path).len(),
+                name,
+                folder,
+            }
+        })
+        .collect();
+    list.sort_by_key(|template| template.name.to_lowercase());
+    list
+}
+
+fn find_template(set_root: &Path, folder: &str) -> Result<PathBuf> {
+    let path = templates_dir(set_root).join(plain_name(folder)?);
+    if !path.join("level.dat").is_file() {
+        return Err(Error::Other("That template isn't there any more.".into()));
+    }
+    Ok(path)
+}
+
+/// Adds a `.mctemplate` to the game's world templates; returns its folder.
+pub fn import_template(set_root: &Path, file: &Path) -> Result<String> {
+    let parent = templates_dir(set_root);
+    std::fs::create_dir_all(&parent)?;
+    unpack(file, &parent)
+}
+
+/// Makes a new world from a template, as the game does; returns its folder.
+pub fn world_from_template(set_root: &Path, folder: &str) -> Result<String> {
+    let template = find_template(set_root, folder)?;
+    let parent = worlds_parent(set_root)?;
+    let folder = new_folder(&parent);
+    let staging = parent.join(format!(".{folder}.importing"));
+    let result = copy_tree(&template, &staging, &["manifest.json"])
+        .and_then(|()| Ok(std::fs::rename(&staging, parent.join(&folder))?));
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staging);
+    }
+    result.map(|()| folder)
+}
+
+pub fn delete_template(set_root: &Path, folder: &str) -> Result<()> {
+    std::fs::remove_dir_all(find_template(set_root, folder)?)?;
+    Ok(())
 }
 
 fn add_dir(
@@ -479,6 +626,7 @@ pub fn read_log(set_root: &Path, name: &str) -> Result<LogText> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     fn world(root: &Path, folder: &str, name: &str) -> PathBuf {
         let path = root
@@ -515,6 +663,92 @@ mod tests {
         assert!(delete(&a, "..").is_err());
         delete(&a, "w1").unwrap();
         assert!(super::list(&a).is_empty());
+    }
+
+    fn pack(com_mojang: &Path, folder: &str, uuid: &str, version: &str) {
+        let dir = com_mojang.join("behavior_packs").join(folder);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("manifest.json"),
+            format!(
+                r#"{{"format_version":2,"header":{{"name":"P","uuid":"{uuid}","version":[{version}]}},"modules":[{{"type":"data","uuid":"m","version":[1,0,0]}}]}}"#
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn copying_a_world_brings_the_packs_it_uses() {
+        let temp = tempfile::tempdir().unwrap();
+        let a = temp.path().join("a");
+        let b = temp.path().join("b");
+        let w = world(&a, "w1", "Castle");
+        std::fs::write(
+            w.join("world_behavior_packs.json"),
+            r#"[{"pack_id":"a"},{"pack_id":"b"},{"pack_id":"c"}]"#,
+        )
+        .unwrap();
+        pack(&data::shared_com_mojang(&a), "pa", "a", "1,0,0");
+        pack(&data::shared_com_mojang(&a), "pb", "b", "1,0,0");
+        // b is already in the target at another version; c isn't installed.
+        pack(&data::shared_com_mojang(&b), "pb", "b", "2,0,0");
+        std::fs::create_dir_all(b.join("Users/123/games/com.mojang/minecraftWorlds")).unwrap();
+
+        let copied = copy(&a, "w1", &b).unwrap();
+        let brought = crate::packs::copy_used_packs(
+            &data::shared_com_mojang(&a),
+            &[copied],
+            &data::shared_com_mojang(&b),
+        )
+        .unwrap();
+        assert_eq!(brought, 1);
+        assert!(
+            data::shared_com_mojang(&b)
+                .join("behavior_packs/pa/manifest.json")
+                .is_file()
+        );
+        assert!(
+            !data::shared_com_mojang(&b)
+                .join("behavior_packs/pb-2")
+                .exists()
+        );
+    }
+
+    #[test]
+    fn adds_templates_and_makes_worlds_from_them() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("set");
+        world(&root, "w1", "Castle");
+        let file = temp.path().join("Sky.mctemplate");
+        {
+            let options = zip::write::SimpleFileOptions::default();
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+            zip.start_file("manifest.json", options).unwrap();
+            zip.write_all(br#"{"format_version":2,"header":{"name":"pack.name","description":"\u00a7aIslands","uuid":"t","version":[1,0,0]},"modules":[{"type":"world_template","uuid":"m","version":[1,0,0]}]}"#).unwrap();
+            zip.start_file("texts/en_US.lang", options).unwrap();
+            zip.write_all(b"pack.name=Sky Islands\n").unwrap();
+            zip.start_file("level.dat", options).unwrap();
+            zip.write_all(&[1, 2, 3]).unwrap();
+            zip.start_file("levelname.txt", options).unwrap();
+            zip.write_all(b"Sky").unwrap();
+            zip.finish().unwrap();
+        }
+
+        let folder = import_template(&root, &file).unwrap();
+        let list = templates(&root);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "Sky Islands");
+        assert_eq!(list[0].description, "Islands");
+
+        let made = world_from_template(&root, &folder).unwrap();
+        let world = find(&root, &made).unwrap();
+        assert!(world.join("level.dat").is_file());
+        assert!(!world.join("manifest.json").exists());
+        assert_eq!(super::list(&root).len(), 2);
+
+        assert!(delete_template(&root, "..").is_err());
+        delete_template(&root, &folder).unwrap();
+        assert!(templates(&root).is_empty());
     }
 
     #[test]

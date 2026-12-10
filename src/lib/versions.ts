@@ -178,8 +178,12 @@ export function setOwnData(id: string, own: boolean) {
 	return invoke<void>('version_set_own_data', { id, own })
 }
 
+/** Copies every world, and the packs they use, into another version. */
 export function copyWorlds(from: string, to: string) {
-	return invoke<number>('version_copy_worlds', { from, to })
+	return invoke<{ worlds: number; packs: number }>('version_copy_worlds', {
+		from,
+		to,
+	})
 }
 
 export function backupWorlds(id: string) {
@@ -320,8 +324,38 @@ export function deleteWorld(id: string, folder: string) {
 	return invoke<void>('setup_world_delete', { id, folder })
 }
 
+/** Copies a world, and the packs it uses, into another version or setup;
+ * returns how many packs came along. */
 export function copyWorld(id: string, folder: string, to: string) {
-	return invoke<void>('setup_world_copy', { id, folder, to })
+	return invoke<number>('setup_world_copy', { id, folder, to })
+}
+
+export interface WorldTemplate {
+	folder: string
+	name: string
+	description: string
+	size: number
+	icon: string | null
+	/** Packs stored inside the template. */
+	packs: number
+}
+
+export function listTemplates(id: string) {
+	return invoke<WorldTemplate[]>('setup_templates', { id })
+}
+
+/** Adds a .mctemplate to the game's world templates. */
+export function importTemplate(id: string, path: string) {
+	return invoke<string>('template_import', { id, path })
+}
+
+/** Makes a new world from a template; returns its folder. */
+export function newWorldFromTemplate(id: string, folder: string) {
+	return invoke<string>('template_new_world', { id, folder })
+}
+
+export function deleteTemplate(id: string, folder: string) {
+	return invoke<void>('template_delete', { id, folder })
 }
 
 /** Saves a world as a .mcworld file; returns where. */

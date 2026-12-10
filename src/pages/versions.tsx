@@ -208,8 +208,13 @@ function CopyWorldsDialog({
 							action.mutate(
 								{
 									run: () => copyWorlds(from, target.id),
-									done: (count) =>
-										`Copied ${count} world${count === 1 ? '' : 's'}`,
+									done: (result) => {
+										const { worlds, packs } = result as {
+											worlds: number
+											packs: number
+										}
+										return `Copied ${worlds} world${worlds === 1 ? '' : 's'}${packs ? ` and ${packs} pack${packs === 1 ? '' : 's'} they use` : ''}`
+									},
 									failed: 'Couldn’t copy worlds',
 								},
 								{ onSuccess: () => onOpenChange(false) },

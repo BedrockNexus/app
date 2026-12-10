@@ -2,14 +2,27 @@ import {
 	ArrowDown01Icon,
 	ArrowUp01Icon,
 	Cancel01Icon,
+	Delete02Icon,
 	PlusSignIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { toast } from 'sonner'
-import { openWorldPacks } from '@/components/content/content-dialogs'
+import {
+	openAddFromFile,
+	openWorldPacks,
+} from '@/components/content/content-dialogs'
 import { ProjectIcon } from '@/components/project-card'
 import { Button } from '@/components/ui/button'
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from '@/components/ui/dialog'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -19,7 +32,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { installedQueryKey } from '@/hooks/use-install'
 import { useInstalledPacks } from '@/hooks/use-installed'
-import { useVersions } from '@/hooks/use-versions'
+import { useVersions, versionsQueryKey } from '@/hooks/use-versions'
+import { formatBytes } from '@/lib/format'
 import {
 	getGlobalOrder,
 	type InstalledPack,
@@ -27,7 +41,15 @@ import {
 	setGlobalOrder,
 } from '@/lib/native'
 import { cn } from '@/lib/utils'
-import { listWorlds, type VersionInfo, type WorldInfo } from '@/lib/versions'
+import {
+	deleteTemplate,
+	listTemplates,
+	listWorlds,
+	newWorldFromTemplate,
+	type VersionInfo,
+	type WorldInfo,
+	type WorldTemplate,
+} from '@/lib/versions'
 import { PacksTab } from '@/pages/library'
 
 function Section({
@@ -73,6 +95,7 @@ export function ContentTab({
 	return (
 		<div className="flex flex-col gap-8">
 			<WorldsSection packs={installed.data ?? []} setup={setup} />
+			<TemplatesSection setup={setup} />
 			<GlobalPacksSection packs={installed.data ?? []} setup={setup} />
 			<Section
 				description="Everything installed here, with how many worlds use each one."
@@ -200,6 +223,148 @@ function WorldPacksRow({
 				Packs…
 			</Button>
 		</div>
+	)
+}
+
+// --- World templates ----------------------------------------------------------
+
+function TemplatesSection({ setup }: { setup: VersionInfo }) {
+	const queryClient = useQueryClient()
+	const templates = useQuery({
+		queryKey: ['templates', setup.id],
+		queryFn: () => listTemplates(setup.id),
+		enabled: isTauri(),
+	})
+	const [removing, setRemoving] = useState<WorldTemplate | null>(null)
+	const make = useMutation({
+		mutationFn: (template: WorldTemplate) =>
+			newWorldFromTemplate(setup.id, template.folder),
+		onSuccess: (_, template) => {
+			queryClient.invalidateQueries({ queryKey: ['worlds', setup.id] })
+			queryClient.invalidateQueries({ queryKey: versionsQueryKey })
+			toast.success(`Made a new world from ${template.name}`)
+		},
+		onError: (error) =>
+			toast.error('Couldn’t make the world', {
+				description: String(error),
+			}),
+	})
+	const remove = useMutation({
+		mutationFn: (template: WorldTemplate) =>
+			deleteTemplate(setup.id, template.folder),
+		onSuccess: (_, template) => {
+			queryClient.invalidateQueries({ queryKey: ['templates', setup.id] })
+			toast.success(`Removed ${template.name}`)
+			setRemoving(null)
+		},
+		onError: (error) =>
+			toast.error('Couldn’t remove the template', {
+				description: String(error),
+			}),
+	})
+	const list = templates.data ?? []
+	return (
+		<Section
+			action={
+				<Button
+					onClick={() => openAddFromFile(setup.id)}
+					size="sm"
+					variant="outline"
+				>
+					<HugeiconsIcon icon={PlusSignIcon} />
+					Add a .mctemplate
+				</Button>
+			}
+			description="Each new world made from a template starts as a copy of it. The game lists them under Create New too."
+			title="World templates"
+		>
+			{templates.isPending ? (
+				<Skeleton className="h-16" />
+			) : list.length === 0 ? (
+				<p className="rounded-lg border border-dashed px-4 py-5 text-muted-foreground text-sm">
+					No world templates here. Add a .mctemplate file to make
+					worlds from it.
+				</p>
+			) : (
+				<div className="overflow-hidden rounded-lg border bg-card">
+					{list.map((template, index) => (
+						<div
+							className={cn(
+								'flex flex-wrap items-center gap-3.5 px-4 py-3',
+								index > 0 && 'border-t',
+							)}
+							key={template.folder}
+						>
+							<ProjectIcon
+								className="size-10 text-base"
+								name={template.name}
+								src={template.icon}
+							/>
+							<span className="flex min-w-56 flex-1 flex-col gap-0.5">
+								<span className="truncate font-semibold">
+									{template.name}
+								</span>
+								<span className="truncate text-muted-foreground text-xs">
+									{[
+										template.description,
+										formatBytes(template.size),
+										template.packs
+											? `${template.packs} pack${template.packs === 1 ? '' : 's'} inside`
+											: null,
+									]
+										.filter(Boolean)
+										.join(' · ')}
+								</span>
+							</span>
+							<Button
+								disabled={make.isPending}
+								onClick={() => make.mutate(template)}
+								variant="outline"
+							>
+								New world
+							</Button>
+							<Button
+								aria-label={`Remove ${template.name}`}
+								onClick={() => setRemoving(template)}
+								size="icon"
+								variant="ghost"
+							>
+								<HugeiconsIcon icon={Delete02Icon} />
+							</Button>
+						</div>
+					))}
+				</div>
+			)}
+			<Dialog
+				onOpenChange={(open) => !open && setRemoving(null)}
+				open={removing !== null}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>Remove {removing?.name}?</DialogTitle>
+						<DialogDescription>
+							Worlds already made from it stay. You can add the
+							.mctemplate again any time.
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button
+							onClick={() => setRemoving(null)}
+							variant="outline"
+						>
+							Cancel
+						</Button>
+						<Button
+							disabled={remove.isPending}
+							onClick={() => removing && remove.mutate(removing)}
+							variant="destructive"
+						>
+							Remove
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</Section>
 	)
 }
 

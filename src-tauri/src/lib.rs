@@ -469,7 +469,11 @@ fn version_set_own_data(app: AppHandle, id: String, own: bool) -> Result<()> {
 }
 
 #[tauri::command]
-async fn version_copy_worlds(app: AppHandle, from: String, to: String) -> Result<usize> {
+async fn version_copy_worlds(
+    app: AppHandle,
+    from: String,
+    to: String,
+) -> Result<versions::CopyResult> {
     tauri::async_runtime::spawn_blocking(move || versions::copy_worlds(&app, &from, &to))
         .await
         .map_err(|error| Error::Other(error.to_string()))?
@@ -532,8 +536,28 @@ async fn setup_world_delete(app: AppHandle, id: String, folder: String) -> Resul
 }
 
 #[tauri::command]
-async fn setup_world_copy(app: AppHandle, id: String, folder: String, to: String) -> Result<()> {
+async fn setup_world_copy(app: AppHandle, id: String, folder: String, to: String) -> Result<usize> {
     blocking(move || versions::copy_world(&app, &id, &folder, &to)).await
+}
+
+#[tauri::command]
+async fn setup_templates(app: AppHandle, id: String) -> Result<Vec<versions::worlds::Template>> {
+    blocking(move || versions::list_templates(&app, &id)).await
+}
+
+#[tauri::command]
+async fn template_import(app: AppHandle, id: String, path: PathBuf) -> Result<String> {
+    blocking(move || versions::import_template(&app, &id, &path)).await
+}
+
+#[tauri::command]
+async fn template_new_world(app: AppHandle, id: String, folder: String) -> Result<String> {
+    blocking(move || versions::world_from_template(&app, &id, &folder)).await
+}
+
+#[tauri::command]
+async fn template_delete(app: AppHandle, id: String, folder: String) -> Result<()> {
+    blocking(move || versions::delete_template(&app, &id, &folder)).await
 }
 
 #[tauri::command]
@@ -629,6 +653,10 @@ pub fn run() {
             setup_worlds,
             setup_world_delete,
             setup_world_copy,
+            setup_templates,
+            template_import,
+            template_new_world,
+            template_delete,
             setup_world_export,
             setup_screenshots,
             setup_screenshot,

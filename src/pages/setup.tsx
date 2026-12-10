@@ -263,8 +263,10 @@ function WorldRow({
 													world.folder,
 													other.id,
 												),
-											done: () =>
-												`Copied ${world.name} into ${versionLabel(other)}`,
+											done: (result) => {
+												const packs = result as number
+												return `Copied ${world.name} into ${versionLabel(other)}${packs ? ` with ${packs} pack${packs === 1 ? '' : 's'} it uses` : ''}`
+											},
 											failed: 'Couldn’t copy the world',
 										})
 									}

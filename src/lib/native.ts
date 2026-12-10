@@ -103,7 +103,13 @@ export function installFile(path: string, versionId: string | null) {
 }
 
 /** File types "Add from file" takes. */
-export const ADDABLE_EXTENSIONS = ['mcpack', 'mcaddon', 'mcworld', 'zip']
+export const ADDABLE_EXTENSIONS = [
+	'mcpack',
+	'mcaddon',
+	'mcworld',
+	'mctemplate',
+	'zip',
+]
 
 export function fileKind(path: string): 'pack' | 'world' | 'template' | null {
 	const ext = path.split('.').pop()?.toLowerCase() ?? ''
@@ -118,10 +124,10 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
 export async function pickContentFiles() {
 	const picked = await open({
 		multiple: true,
-		title: 'Add packs or worlds',
+		title: 'Add packs, worlds or templates',
 		filters: [
 			{
-				name: 'Minecraft packs and worlds',
+				name: 'Minecraft packs, worlds and templates',
 				extensions: ADDABLE_EXTENSIONS,
 			},
 		],

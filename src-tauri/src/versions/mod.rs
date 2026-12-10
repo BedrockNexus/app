@@ -1101,7 +1101,14 @@ pub fn places(
     Ok(places.into_iter().map(|(_, place)| place).collect())
 }
 
-pub fn copy_worlds(app: &AppHandle, from: &str, to: &str) -> Result<usize> {
+#[derive(Debug, Serialize)]
+pub struct CopyResult {
+    pub worlds: usize,
+    /// Packs the worlds use that were copied along.
+    pub packs: usize,
+}
+
+pub fn copy_worlds(app: &AppHandle, from: &str, to: &str) -> Result<CopyResult> {
     if system::game_running() {
         return Err(Error::Other("Close Minecraft first.".into()));
     }
@@ -1110,7 +1117,23 @@ pub fn copy_worlds(app: &AppHandle, from: &str, to: &str) -> Result<usize> {
     if from_root == to_root {
         return Err(Error::Other("Those already share their worlds.".into()));
     }
-    data::copy_worlds(&from_root, &to_root)
+    let worlds = data::copy_worlds(&from_root, &to_root)?;
+    let all: Vec<PathBuf> = data::world_dirs(&from_root)
+        .iter()
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flat_map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.path())
+        })
+        .filter(|path| path.is_dir())
+        .collect();
+    let packs = crate::packs::copy_used_packs(
+        &data::shared_com_mojang(&from_root),
+        &all,
+        &data::shared_com_mojang(&to_root),
+    )?;
+    Ok(CopyResult { worlds, packs })
 }
 
 pub fn backup_worlds(app: &AppHandle, id: &str) -> Result<String> {
@@ -1688,14 +1711,44 @@ pub fn delete_world(app: &AppHandle, id: &str, folder: &str) -> Result<()> {
     worlds::delete(&data_root(app, id)?.1, folder)
 }
 
-pub fn copy_world(app: &AppHandle, from: &str, folder: &str, to: &str) -> Result<()> {
+/// Copies one world into another version or setup, with the packs it uses
+/// that aren't there yet; returns how many packs came along.
+pub fn copy_world(app: &AppHandle, from: &str, folder: &str, to: &str) -> Result<usize> {
     close_game_first()?;
     let (_, from_root) = data_root(app, from)?;
     let (_, to_root) = data_root(app, to)?;
     if from_root == to_root {
         return Err(Error::Other("Those already share their worlds.".into()));
     }
-    worlds::copy(&from_root, folder, &to_root)
+    let world = worlds::copy(&from_root, folder, &to_root)?;
+    crate::packs::copy_used_packs(
+        &data::shared_com_mojang(&from_root),
+        &[world],
+        &data::shared_com_mojang(&to_root),
+    )
+}
+
+pub fn list_templates(app: &AppHandle, id: &str) -> Result<Vec<worlds::Template>> {
+    Ok(worlds::templates(&data_root(app, id)?.1))
+}
+
+pub fn import_template(app: &AppHandle, id: &str, file: &Path) -> Result<String> {
+    let is_template = file
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mctemplate"));
+    if !is_template || !file.is_file() {
+        return Err(Error::Other("That isn't a .mctemplate file.".into()));
+    }
+    worlds::import_template(&data_root(app, id)?.1, file)
+}
+
+pub fn world_from_template(app: &AppHandle, id: &str, folder: &str) -> Result<String> {
+    worlds::world_from_template(&data_root(app, id)?.1, folder)
+}
+
+pub fn delete_template(app: &AppHandle, id: &str, folder: &str) -> Result<()> {
+    close_game_first()?;
+    worlds::delete_template(&data_root(app, id)?.1, folder)
 }
 
 pub fn export_world(app: &AppHandle, id: &str, folder: &str) -> Result<String> {

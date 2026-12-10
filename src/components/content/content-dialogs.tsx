@@ -49,6 +49,7 @@ import {
 } from '@/lib/native'
 import { cn } from '@/lib/utils'
 import {
+	importTemplate,
 	importWorld,
 	listWorlds,
 	removeWorldPack,
@@ -185,7 +186,7 @@ function DropOverlay() {
 					Drop to add to Minecraft
 				</span>
 				<span className="text-muted-foreground text-sm">
-					.mcpack, .mcaddon, .mcworld or .zip
+					.mcpack, .mcaddon, .mcworld, .mctemplate or .zip
 				</span>
 			</div>
 		</div>
@@ -285,7 +286,7 @@ function TargetSelect({
 const KIND_TEXT = {
 	pack: 'Add-on or resource pack',
 	world: 'World',
-	template: 'World templates aren’t supported yet',
+	template: 'World template',
 } as const
 
 function AddFromFileDialog({
@@ -307,7 +308,7 @@ function AddFromFileDialog({
 	const [busy, setBusy] = useState(false)
 	const files = paths.map((path) => ({ path, kind: fileKind(path) }))
 	const usable = files.filter(
-		(file) => file.kind === 'pack' || (file.kind === 'world' && target),
+		(file) => file.kind === 'pack' || (file.kind !== null && target),
 	)
 	const targetVersion = list.find((v) => v.id === target) ?? null
 
@@ -315,11 +316,15 @@ function AddFromFileDialog({
 		setBusy(true)
 		const packs: WorldPack[] = []
 		let worlds = 0
+		let templates = 0
 		for (const file of usable) {
 			try {
 				if (file.kind === 'world' && target) {
 					await importWorld(target, file.path)
 					worlds += 1
+				} else if (file.kind === 'template' && target) {
+					await importTemplate(target, file.path)
+					templates += 1
 				} else {
 					const result = await installFile(file.path, target)
 					packs.push(...result.packs)
@@ -333,11 +338,21 @@ function AddFromFileDialog({
 		setBusy(false)
 		queryClient.invalidateQueries({ queryKey: installedQueryKey })
 		queryClient.invalidateQueries({ queryKey: ['worlds'] })
+		queryClient.invalidateQueries({ queryKey: ['templates'] })
 		queryClient.invalidateQueries({ queryKey: versionsQueryKey })
 		const where = targetVersion ? versionLabel(targetVersion) : 'Minecraft'
 		if (worlds) {
 			toast.success(
 				`Added ${worlds === 1 ? 'a world' : `${worlds} worlds`} to ${where}`,
+			)
+		}
+		if (templates) {
+			toast.success(
+				`Added ${templates === 1 ? 'a world template' : `${templates} world templates`} to ${where}`,
+				{
+					description:
+						'Make worlds from it on the Content tab, or under Create New in the game.',
+				},
 			)
 		}
 		if (packs.length) {
@@ -364,8 +379,8 @@ function AddFromFileDialog({
 					</DialogTitle>
 					<DialogDescription>
 						Packs are checked the same way as downloads from
-						BedrockNexus. Worlds are added as new worlds; nothing is
-						replaced.
+						BedrockNexus. Worlds are added as new worlds and
+						templates as new world templates; nothing is replaced.
 					</DialogDescription>
 				</DialogHeader>
 				<div className="flex flex-col gap-4">
@@ -381,15 +396,15 @@ function AddFromFileDialog({
 								<span
 									className={cn(
 										'text-xs',
-										file.kind === 'pack' ||
-											file.kind === 'world'
+										file.kind &&
+											(file.kind === 'pack' || target)
 											? 'text-muted-foreground'
 											: 'text-destructive',
 									)}
 								>
 									{file.kind
 										? KIND_TEXT[file.kind]
-										: 'Not a Minecraft pack or world'}
+										: 'Not a Minecraft pack, world or template'}
 								</span>
 							</li>
 						))}

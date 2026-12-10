@@ -579,6 +579,51 @@ pub fn remove_world_ref(world: &Path, uuid: &str) -> crate::error::Result<()> {
     Ok(())
 }
 
+/// Copies the installed packs these worlds use into another packs folder,
+/// so copied worlds keep working there. Packs the target already has (at
+/// any version) and packs stored inside a world are skipped. Returns how
+/// many packs were copied.
+pub fn copy_used_packs(from: &Path, worlds: &[PathBuf], to: &Path) -> crate::error::Result<usize> {
+    let mut wanted: Vec<String> = Vec::new();
+    for world in worlds {
+        let inside = embedded_pack_ids(world);
+        for id in world_pack_ids(world) {
+            if !inside.contains(&id) && !wanted.contains(&id) {
+                wanted.push(id);
+            }
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(0);
+    }
+    let have = installed_by_uuid(to);
+    let source = installed_by_uuid(from);
+    let mut copied = 0;
+    for id in wanted {
+        if have.contains_key(&id) {
+            continue;
+        }
+        let Some((dir, _)) = source.get(&id) else {
+            continue;
+        };
+        let (Some(folder), Some(name)) = (dir.parent().and_then(Path::file_name), dir.file_name())
+        else {
+            continue;
+        };
+        let parent = to.join(folder);
+        std::fs::create_dir_all(&parent)?;
+        let mut target = parent.join(name);
+        let mut n = 2;
+        while target.exists() {
+            target = parent.join(format!("{}-{n}", name.to_string_lossy()));
+            n += 1;
+        }
+        crate::install::copy_dir(dir, &target)?;
+        copied += 1;
+    }
+    Ok(copied)
+}
+
 /// Packs stored inside a world folder (`behavior_packs`, `resource_packs`),
 /// as lowercase uuids. The game reads these from the world itself.
 pub fn embedded_pack_ids(world: &Path) -> Vec<String> {
