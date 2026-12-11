@@ -60,7 +60,11 @@ import { Switch } from '@/components/ui/switch'
 import { libraryQueryKey, useViewer } from '@/hooks/use-account'
 import { installedQueryKey, useInstall } from '@/hooks/use-install'
 import { useInstalledPacks } from '@/hooks/use-installed'
-import { useLatestReleases, usePackUpdates } from '@/hooks/use-updates'
+import {
+	useLatestReleases,
+	usePackLookup,
+	usePackUpdates,
+} from '@/hooks/use-updates'
 import {
 	setSelectedVersion,
 	useJoin,
@@ -100,22 +104,6 @@ const KIND_LABELS: Record<PackKind, string> = {
 }
 
 type Release = Pick<ContentRelease, 'version' | 'downloadUrl' | 'sha256'>
-
-/** Which listing each pack added by hand came from, via POST /v1/packs/lookup. */
-function usePackLookup(packs: InstalledPack[] | undefined) {
-	const uuids = (packs ?? [])
-		.filter((pack) => !pack.source)
-		.map((pack) => pack.uuid)
-		.slice(0, 100)
-	return useQuery({
-		queryKey: ['pack-lookup', uuids],
-		enabled: uuids.length > 0,
-		staleTime: 10 * 60 * 1000,
-		queryFn: async () =>
-			unwrap(await api.POST('/v1/packs/lookup', { body: { uuids } }))
-				.data,
-	})
-}
 
 function Row({
 	icon,
@@ -470,8 +458,10 @@ export function PacksTab({
 	versions: VersionInfo[]
 }) {
 	const packs = useInstalledPacks(version?.id ?? null)
+	// Packs added from a file get their BedrockNexus release, when it's known.
 	const lookup = usePackLookup(packs.data)
-	const sources = (packs.data ?? [])
+	const all = lookup.packs ?? packs.data ?? []
+	const sources = all
 		.filter((pack) => pack.source)
 		.map((pack) => ({
 			section: pack.source?.section as ContentSection,
@@ -506,12 +496,12 @@ export function PacksTab({
 		)
 	}
 	// Not on in any world and not global: nothing in this version uses it.
-	const unused = packs.data.filter(
+	const unused = all.filter(
 		(pack) =>
 			pack.kind !== 'skin' && pack.worlds === 0 && pack.global !== true,
 	)
 	const showUnused = unusedOnly && unused.length > 0
-	const list = showUnused ? unused : packs.data
+	const list = showUnused ? unused : all
 	const removeUnused = async () => {
 		for (const pack of unused) {
 			try {
@@ -590,9 +580,7 @@ export function PacksTab({
 			<div className="overflow-hidden rounded-lg border bg-card">
 				{list.map((pack, index) => {
 					const update = updateFor(pack)
-					const listing = lookup.data?.find(
-						(item) => item.uuid === pack.uuid && item.found,
-					)
+					const listing = lookup.listingFor(pack)
 					const link = pack.source
 						? { section: pack.source.section, id: pack.source.id }
 						: listing?.id && listing.section

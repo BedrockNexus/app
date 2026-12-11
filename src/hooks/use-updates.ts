@@ -16,6 +16,70 @@ import {
 } from '@/lib/native'
 import { EDITION_LABELS, type VersionInfo, versionLabel } from '@/lib/versions'
 
+export type PackLookup = Schemas['PackLookup']
+
+/**
+ * Which listing each pack added from a file came from, via POST
+ * /v1/packs/lookup. When BedrockNexus has a release holding that exact pack
+ * version, the pack gets that release as its source, so updates work for it
+ * like for packs installed here.
+ */
+export function usePackLookup(packs: InstalledPack[] | undefined) {
+	const seen = new Set<string>()
+	const wanted: { uuid: string; version: string }[] = []
+	for (const pack of packs ?? []) {
+		const key = `${pack.uuid.toLowerCase()}@${pack.version}`
+		if (pack.source || seen.has(key)) continue
+		seen.add(key)
+		wanted.push({ uuid: pack.uuid, version: pack.version })
+	}
+	const query = wanted.slice(0, 100)
+	const lookup = useQuery({
+		queryKey: ['pack-lookup', query],
+		enabled: query.length > 0,
+		staleTime: 10 * 60 * 1000,
+		queryFn: async () => {
+			const data = unwrap(
+				await api.POST('/v1/packs/lookup', {
+					body: {
+						uuids: query.map((pack) => pack.uuid),
+						versions: query.map((pack) => pack.version || null),
+					},
+				}),
+			).data
+			// In request order; keep the uuid as the manifest spells it.
+			return data.map((item, index) => ({ ...item, ...query[index] }))
+		},
+	})
+	const listingFor = (pack: InstalledPack) =>
+		lookup.data?.find(
+			(item) =>
+				item.found &&
+				item.uuid === pack.uuid &&
+				item.version === pack.version,
+		) ?? null
+	const resolved = packs?.map((pack): InstalledPack => {
+		if (pack.source) return pack
+		const item = listingFor(pack)
+		return item?.section && item.id && item.releaseVersion
+			? {
+					...pack,
+					source: {
+						section: item.section,
+						id: item.id,
+						version: item.releaseVersion,
+						installedAt: '',
+					},
+				}
+			: pack
+	})
+	return {
+		packs: resolved,
+		listingFor,
+		isPending: query.length > 0 && lookup.isPending,
+	}
+}
+
 /** Latest releases for listings, via POST /v1/updates. */
 export function useLatestReleases(
 	items: { section: ContentSection; id: string; version?: string }[],
@@ -87,9 +151,20 @@ export function usePackUpdates() {
 		enabled: isTauri(),
 		staleTime: 10_000,
 	})
+	const lookup = usePackLookup(places.data?.flatMap((place) => place.packs))
+	// Packs added from a file count once BedrockNexus knows their release.
+	const resolved = places.data?.map((place) => ({
+		...place,
+		packs: place.packs.map(
+			(pack) =>
+				lookup.packs?.find(
+					(item) => item.path === pack.path && item.source,
+				) ?? pack,
+		),
+	}))
 	const seen = new Set<string>()
 	const sources: { section: ContentSection; id: string }[] = []
-	for (const place of places.data ?? []) {
+	for (const place of resolved ?? []) {
 		for (const pack of place.packs) {
 			if (!pack.source || seen.has(pack.source.id)) continue
 			seen.add(pack.source.id)
@@ -97,7 +172,7 @@ export function usePackUpdates() {
 		}
 	}
 	const latest = useLatestReleases(sources)
-	const described = (places.data ?? []).map((place) =>
+	const described = (resolved ?? []).map((place) =>
 		describePlace(place, versions.data?.versions ?? []),
 	)
 	const updates: PackUpdate[] = described.flatMap((place) =>
@@ -125,7 +200,10 @@ export function usePackUpdates() {
 	return {
 		places: described,
 		updates,
-		isPending: places.isPending || (sources.length > 0 && latest.isPending),
+		isPending:
+			places.isPending ||
+			lookup.isPending ||
+			(sources.length > 0 && latest.isPending),
 		error: places.error ?? latest.error,
 	}
 }

@@ -1446,6 +1446,8 @@ export interface paths {
                     "application/json": {
                         /** @description Pack header UUIDs from installed manifests. */
                         uuids: string[];
+                        /** @description Optional: the installed manifest version of each pack (for example "1.2.0"), in the same order as uuids. Fills in releaseVersion. */
+                        versions?: (string | null)[];
                     };
                 };
             };
@@ -1849,6 +1851,8 @@ export interface components {
             id: string | null;
             slug: string | null;
             name: string | null;
+            /** @description The listing's release whose pack has the manifest version sent in versions; null when none does or no version was sent. */
+            releaseVersion: string | null;
             /** @description Page on BedrockNexus. */
             url: string | null;
         };
