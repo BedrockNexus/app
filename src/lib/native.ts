@@ -29,6 +29,8 @@ export interface InstalledPack {
 	global: boolean | null
 	/** How many worlds use it. Null when it can't be told. */
 	worlds: number | null
+	/** The creator's own folder, when the pack is a link to one. */
+	linked: string | null
 }
 
 export interface InstallSource {

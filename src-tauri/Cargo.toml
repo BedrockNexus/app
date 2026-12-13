@@ -52,6 +52,7 @@ sentry = { version = "0.49", default-features = false, features = [
     "reqwest",
     "rustls",
 ] }
+junction = "2.1.0"
 
 # Finds the running game (presence.rs) and manages game versions (versions/).
 [target.'cfg(windows)'.dependencies]

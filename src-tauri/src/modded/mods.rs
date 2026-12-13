@@ -392,6 +392,42 @@ pub fn install(root: &Path, archive: &Path, source: Option<ModSource>) -> Result
     Ok(folder)
 }
 
+/// Copies a mod that's already a folder (from another launcher, or a shared
+/// setup) in. `None` when the mod is here already or isn't one that runs.
+pub fn add_folder(root: &Path, from: &Path, enabled: bool) -> Result<Option<String>> {
+    let Some(manifest) = read_manifest(from) else {
+        return Ok(None);
+    };
+    let runs = matches!(manifest.kind.as_str(), "native" | "preload-native")
+        && manifest.platform.as_deref() != Some("server")
+        && inside(from, &manifest.entry).is_ok_and(|entry| entry.is_file());
+    let Some(folder) = folder_name(&manifest.name).filter(|_| runs) else {
+        return Ok(None);
+    };
+    if find(root, &folder).is_ok() {
+        return Ok(None);
+    }
+    let target = root.join(if enabled { ON } else { OFF }).join(&folder);
+    crate::install::copy_dir(from, &target)?;
+    Ok(Some(folder))
+}
+
+/// The mods in a modded game folder of any launcher, without LeviLamina:
+/// name and folder.
+pub fn in_folder(root: &Path) -> Vec<(String, PathBuf)> {
+    folders(root, ON)
+        .into_iter()
+        .filter_map(|(_, path)| Some((read_manifest(&path)?, path)))
+        .filter(|(manifest, _)| matches!(manifest.kind.as_str(), "native" | "preload-native"))
+        .map(|(manifest, path)| (manifest.name, path))
+        .collect()
+}
+
+/// Files a mod wrote for its player; they aren't shared with others.
+pub fn is_personal(name: &str) -> bool {
+    KEPT.iter().any(|kept| kept.eq_ignore_ascii_case(name))
+}
+
 /// Copies a player's files over the ones an update brought.
 fn keep_files(from: &Path, to: &Path) -> Result<()> {
     std::fs::create_dir_all(to)?;

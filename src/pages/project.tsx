@@ -48,6 +48,7 @@ import {
 	type ContentDetail,
 	type ContentRelease,
 	type ContentSection,
+	isMissing,
 	SECTION_LABELS,
 } from '@/lib/api/client'
 import {
@@ -510,7 +511,11 @@ export function ProjectPage() {
 			<DetailMissing
 				action={<BackLink section={section} />}
 				description={detail.error.message}
-				title={`${TYPE_LABELS[section]} not found`}
+				title={
+					isMissing(detail.error)
+						? `${TYPE_LABELS[section]} not found`
+						: 'Couldn’t open this page'
+				}
 			/>
 		)
 	}

@@ -29,7 +29,8 @@ export function usePackLookup(packs: InstalledPack[] | undefined) {
 	const wanted: { uuid: string; version: string }[] = []
 	for (const pack of packs ?? []) {
 		const key = `${pack.uuid.toLowerCase()}@${pack.version}`
-		if (pack.source || seen.has(key)) continue
+		// A creator's linked folder is theirs to change, not ours to update.
+		if (pack.source || pack.linked || seen.has(key)) continue
 		seen.add(key)
 		wanted.push({ uuid: pack.uuid, version: pack.version })
 	}
@@ -59,7 +60,7 @@ export function usePackLookup(packs: InstalledPack[] | undefined) {
 				item.version === pack.version,
 		) ?? null
 	const resolved = packs?.map((pack): InstalledPack => {
-		if (pack.source) return pack
+		if (pack.source || pack.linked) return pack
 		const item = listingFor(pack)
 		return item?.section && item.id && item.releaseVersion
 			? {
@@ -77,6 +78,7 @@ export function usePackLookup(packs: InstalledPack[] | undefined) {
 		packs: resolved,
 		listingFor,
 		isPending: query.length > 0 && lookup.isPending,
+		error: lookup.error,
 	}
 }
 
@@ -204,6 +206,6 @@ export function usePackUpdates() {
 			places.isPending ||
 			lookup.isPending ||
 			(sources.length > 0 && latest.isPending),
-		error: places.error ?? latest.error,
+		error: places.error ?? lookup.error ?? latest.error,
 	}
 }

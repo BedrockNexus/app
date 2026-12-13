@@ -8,6 +8,11 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import {
+	openImport,
+	openShare,
+	openSharedSetup,
+} from '@/components/content/content-dialogs'
 import { Chip } from '@/components/discover/discover-header'
 import { Button } from '@/components/ui/button'
 import {
@@ -564,6 +569,9 @@ function InstalledCard({
 						>
 							Back up worlds
 						</DropdownMenuItem>
+						<DropdownMenuItem onClick={() => openShare(version)}>
+							Share as a file…
+						</DropdownMenuItem>
 						<DropdownMenuItem
 							onClick={() => openVersionData(version.id)}
 						>
@@ -1081,6 +1089,28 @@ export function VersionsPage() {
 
 			<aside className="flex max-w-[340px] flex-[1_1_280px] flex-col gap-4">
 				{data ? <Setup overview={data} /> : null}
+				<SideCard title="Bring things over">
+					<p className="text-[13px] text-secondary-foreground leading-snug">
+						Copy worlds, packs and mods from another launcher, or
+						open a setup a friend shared.
+					</p>
+					<div className="flex flex-wrap gap-2">
+						<Button
+							onClick={openImport}
+							size="sm"
+							variant="outline"
+						>
+							From another launcher…
+						</Button>
+						<Button
+							onClick={openSharedSetup}
+							size="sm"
+							variant="outline"
+						>
+							Open a shared setup…
+						</Button>
+					</div>
+				</SideCard>
 				<SideCard title="How versions work">
 					<ul className="flex list-disc flex-col gap-2 pl-[18px] text-[13px] text-secondary-foreground leading-snug">
 						<li>

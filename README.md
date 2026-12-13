@@ -23,6 +23,13 @@ the public catalog API at `https://api.bedrocknexus.com/v1`.
 - **Modded versions**: separate copies of the game that run
   [LeviLamina](https://github.com/LiteLDev/LeviLamina) mods, with their own
   worlds. LeviLamina and mods are downloaded from their makers.
+- **Sharing**: save a version or setup as a `.bnsetup` file. Packs and mods from
+  BedrockNexus go in as references and download again; anything else goes in the
+  file, and worlds only if you pick them.
+- **Importing** copies worlds, packs and LeviLamina mods from LeviLauncher,
+  Bedrock Launcher, an older Microsoft Store install or any folder.
+- **For creators**: link the folder you're working in, and Minecraft reads your
+  pack from there.
 - **Servers** can be added to Minecraft's server list with one click.
 - **Library**: sign in to see what you saved on BedrockNexus, install it in one
   click (or all at once), and save or remove items from project pages.
@@ -60,6 +67,7 @@ Other commands:
 |---|---|
 | `bun run typecheck` | TypeScript |
 | `bun run lint` | Biome |
+| `bun run ui:drift` | Compare `src/components/ui` with the website's components (needs the `hub` repo next to this one) |
 | `bun run api:types` | Regenerate `src/lib/api/schema.d.ts` from the live OpenAPI document |
 | `cargo test` (in `src-tauri`) | Rust tests: manifests, archive staging, URL and checksum checks |
 | `bun tauri build` | Windows installer (NSIS) |
@@ -77,9 +85,12 @@ src-tauri/src/
   install.rs         Download, checksum, safe unpacking, placing packs
   records.rs         Which packs the app installed, and from which listing
   versions/          Game versions, setups, worlds, modded versions, crashes
+    share.rs         Setups as a file
+    import.rs        Worlds, packs and mods from other launchers
   modded/            LeviLamina: releases, patching the game, mods
 scripts/
   build-loader.ps1   Builds the folder loader for modded versions
+  ui-drift.ts        Compares shared components with the website
 ```
 
 ## Releases and updates

@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
 	openAddFromFile,
+	openShare,
 	openWorldPacks,
 } from '@/components/content/content-dialogs'
 import { ContentTab } from '@/components/content/content-tab'
@@ -942,6 +943,9 @@ function SetupHeader({
 								{selected?.id === setup.id
 									? 'Picked next to Play'
 									: 'Pick next to Play'}
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => openShare(setup)}>
+								Share as a file…
 							</DropdownMenuItem>
 							<DropdownMenuItem
 								onClick={() => openVersionData(setup.id)}

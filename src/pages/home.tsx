@@ -302,7 +302,7 @@ function FriendsPlaying() {
 }
 
 function UpdatesReady() {
-	const { updates: ready } = usePackUpdates()
+	const { updates: ready, error } = usePackUpdates()
 	return (
 		<section className="flex flex-[1_1_340px] flex-col gap-2.5">
 			<SectionTitle
@@ -322,7 +322,9 @@ function UpdatesReady() {
 			</SectionTitle>
 			{ready.length === 0 ? (
 				<p className="rounded-lg border border-dashed px-4 py-5 text-muted-foreground text-sm">
-					Everything is up to date.
+					{error
+						? 'Couldn’t check for updates. Check your internet connection.'
+						: 'Everything is up to date.'}
 				</p>
 			) : (
 				ready.slice(0, 3).map(({ pack, release, place }) => (

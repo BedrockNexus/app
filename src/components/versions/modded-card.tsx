@@ -2,6 +2,7 @@ import { MoreHorizontalIcon, PlayIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
+import { openShare } from '@/components/content/content-dialogs'
 import { Button } from '@/components/ui/button'
 import {
 	DropdownMenu,
@@ -87,6 +88,9 @@ export function ModdedMenuItems({
 				}
 			>
 				Back up worlds
+			</DropdownMenuItem>
+			<DropdownMenuItem onClick={() => openShare(version)}>
+				Share as a file…
 			</DropdownMenuItem>
 			<DropdownMenuItem onClick={() => openVersionData(version.id)}>
 				Open game data folder

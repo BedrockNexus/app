@@ -17,6 +17,7 @@ import {
 	useVersions,
 	versionsQueryKey,
 } from '@/hooks/use-versions'
+import { isMissing } from '@/lib/api/client'
 import { modReleasesQuery } from '@/lib/api/queries'
 import {
 	createModded,
@@ -192,7 +193,10 @@ function useModReleases(mods: InstalledMod[] | undefined) {
 	return useQueries({
 		queries: ids.map((id) => modReleasesQuery(id)),
 		combine: (results) => ({
-			pending: results.some((result) => result.isPending),
+			// Offline isn't "no release for that game".
+			pending: results.some(
+				(result) => !result.data && !isMissing(result.error),
+			),
 			releases: new Map(
 				ids.map((id, index) => [id, results[index]?.data]),
 			),

@@ -12,6 +12,7 @@
 		"typecheck": "tsc -b",
 		"lint": "biome check src",
 		"lint:fix": "biome check --write src",
+		"ui:drift": "bun scripts/ui-drift.ts",
 		"api:types": "openapi-typescript https://api.bedrocknexus.com/v1/openapi.json -o src/lib/api/schema.d.ts"
 	},
 	"dependencies": {

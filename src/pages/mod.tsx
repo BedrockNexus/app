@@ -33,6 +33,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ModInstallButton } from '@/components/versions/mod-install-button'
 import { useModdedVersions } from '@/hooks/use-modded'
 import { useSelectedVersion } from '@/hooks/use-versions'
+import { isMissing } from '@/lib/api/client'
 import { modDetailQuery, modReleasesQuery } from '@/lib/api/queries'
 import { formatBytes, formatRelative } from '@/lib/format'
 import {
@@ -434,7 +435,11 @@ export function ModPage() {
 			<DetailMissing
 				action={<BackLink />}
 				description={detail.error.message}
-				title="Mod not found"
+				title={
+					isMissing(detail.error)
+						? 'Mod not found'
+						: 'Couldn’t open this page'
+				}
 			/>
 		)
 	}

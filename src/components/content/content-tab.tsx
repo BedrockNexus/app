@@ -3,6 +3,7 @@ import {
 	ArrowUp01Icon,
 	Cancel01Icon,
 	Delete02Icon,
+	Link01Icon,
 	PlusSignIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -40,6 +41,7 @@ import {
 	isTauri,
 	setGlobalOrder,
 } from '@/lib/native'
+import { linkPackFolder } from '@/lib/transfer'
 import { cn } from '@/lib/utils'
 import {
 	deleteTemplate,
@@ -98,12 +100,48 @@ export function ContentTab({
 			<TemplatesSection setup={setup} />
 			<GlobalPacksSection packs={installed.data ?? []} setup={setup} />
 			<Section
+				action={<LinkFolderButton setup={setup} />}
 				description="Everything installed here, with how many worlds use each one."
 				title="Installed packs"
 			>
 				<PacksTab version={setup} versions={rows} />
 			</Section>
 		</div>
+	)
+}
+
+/** For creators: the game reads the pack from the folder it's edited in. */
+function LinkFolderButton({ setup }: { setup: VersionInfo }) {
+	const queryClient = useQueryClient()
+	const link = useMutation({
+		mutationFn: () => linkPackFolder(setup.id),
+		onSuccess: (names) => {
+			if (!names) return
+			queryClient.invalidateQueries({ queryKey: installedQueryKey })
+			toast.success(
+				`Linked ${names.length === 1 ? names[0] : `${names.length} packs`}`,
+				{
+					description:
+						'Turn it on in a world. Your edits show up the next time the world opens.',
+				},
+			)
+		},
+		onError: (error) =>
+			toast.error('Couldn’t link the folder', {
+				description: String(error),
+			}),
+	})
+	return (
+		<Button
+			disabled={link.isPending}
+			onClick={() => link.mutate()}
+			size="sm"
+			title="For packs you’re making: Minecraft reads them from your own folder"
+			variant="outline"
+		>
+			<HugeiconsIcon icon={Link01Icon} />
+			Link a folder I’m working in
+		</Button>
 	)
 }
 

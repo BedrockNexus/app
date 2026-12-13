@@ -10,8 +10,10 @@
 pub mod catalog;
 pub mod crash;
 pub mod data;
+pub mod import;
 pub mod job;
 pub mod modded;
+pub mod share;
 pub mod system;
 pub mod worlds;
 
@@ -1706,6 +1708,38 @@ fn close_game_first() -> Result<()> {
     Ok(())
 }
 
+/// The game makes a worlds folder named after the player's Xbox id. A setup
+/// it hasn't opened yet gets one named like those in the other setups.
+fn ensure_player(app: &AppHandle, id: &str) -> Result<()> {
+    let (edition, root) = data_root(app, id)?;
+    if !data::world_dirs(&root).is_empty() {
+        return Ok(());
+    }
+    if let Some((player, _)) = data::players(&root).first() {
+        return data::add_player(&root, player);
+    }
+    let mut roots: Vec<PathBuf> = data::game_root(edition).into_iter().collect();
+    if let Ok(sets) = std::fs::read_dir(profiles_dir(app)?.join(edition.as_str())) {
+        roots.extend(sets.flatten().map(|entry| entry.path()));
+    }
+    roots.extend(
+        read_file(app)?
+            .modded
+            .iter()
+            .map(|version| crate::modded::data_dir(&version.path)),
+    );
+    let (player, _) = roots
+        .iter()
+        .flat_map(|root| data::players(root))
+        .max_by_key(|(_, used)| *used)
+        .ok_or_else(|| {
+            Error::Other(
+                "Open this version of Minecraft once first, so it has a worlds folder.".into(),
+            )
+        })?;
+    data::add_player(&root, &player)
+}
+
 /// Unpacks a `.mcworld` from this PC into a version or setup.
 pub fn import_world(app: &AppHandle, id: &str, file: &Path) -> Result<String> {
     let is_world = file
@@ -1714,6 +1748,7 @@ pub fn import_world(app: &AppHandle, id: &str, file: &Path) -> Result<String> {
     if !is_world || !file.is_file() {
         return Err(Error::Other("That isn't a .mcworld file.".into()));
     }
+    ensure_player(app, id)?;
     worlds::import(&data_root(app, id)?.1, file)
 }
 
@@ -1791,6 +1826,7 @@ pub fn import_template(app: &AppHandle, id: &str, file: &Path) -> Result<String>
 }
 
 pub fn world_from_template(app: &AppHandle, id: &str, folder: &str) -> Result<String> {
+    ensure_player(app, id)?;
     worlds::world_from_template(&data_root(app, id)?.1, folder)
 }
 

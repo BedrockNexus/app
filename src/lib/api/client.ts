@@ -7,7 +7,22 @@ export const SITE_URL: string =
 	import.meta.env.VITE_SITE_URL ?? 'https://bedrocknexus.com'
 
 /** Typed client for the public catalog. Regenerate types with `bun run api:types`. */
-export const api = createClient<paths>({ baseUrl: API_URL })
+export const api = createClient<paths>({
+	baseUrl: API_URL,
+	fetch: async (request) => {
+		try {
+			return await fetch(request)
+		} catch (error) {
+			// The browser only says "Failed to fetch".
+			if (error instanceof TypeError) {
+				throw new Error(
+					'Couldn’t reach BedrockNexus. Check your internet connection.',
+				)
+			}
+			throw error
+		}
+	},
+})
 
 export type Schemas = components['schemas']
 export type ContentSummary =
@@ -46,6 +61,10 @@ export class ApiError extends Error {
 		super(message)
 	}
 }
+
+/** The listing doesn't exist, as opposed to not being reachable. */
+export const isMissing = (error: unknown) =>
+	error instanceof ApiError && error.status === 404
 
 /** Unwraps an openapi-fetch result, turning `{ error: { message } }` into a thrown error. */
 export function unwrap<T>(result: {

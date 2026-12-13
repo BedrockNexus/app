@@ -108,35 +108,40 @@ fn icon(world: &Path) -> Option<String> {
     ))
 }
 
+/// What a world folder holds.
+pub fn describe(path: &Path) -> World {
+    let folder = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let name = std::fs::read_to_string(path.join("levelname.txt"))
+        .ok()
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| folder.clone());
+    World {
+        name,
+        size: tree_size(path),
+        modified: modified(&path.join("level.dat")).or_else(|| modified(path)),
+        packs: count_entries(&path.join("world_behavior_packs.json"))
+            + count_entries(&path.join("world_resource_packs.json")),
+        pack_ids: crate::packs::world_pack_ids(path),
+        own_pack_ids: crate::packs::embedded_pack_ids(path),
+        icon: icon(path),
+        path: super::system::plain(path),
+        folder,
+    }
+}
+
 /// Every world in a data set, most recently played first.
 pub fn list(set_root: &Path) -> Vec<World> {
     let mut worlds: Vec<World> = data::world_dirs(set_root)
         .iter()
         .filter_map(|dir| std::fs::read_dir(dir).ok())
         .flat_map(|entries| entries.filter_map(|entry| entry.ok()))
-        .filter(|entry| entry.path().is_dir())
-        .map(|entry| {
-            let path = entry.path();
-            let folder = entry.file_name().to_string_lossy().to_string();
-            let name = std::fs::read_to_string(path.join("levelname.txt"))
-                .ok()
-                .map(|name| name.trim().to_string())
-                .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| folder.clone());
-            let level = path.join("level.dat");
-            World {
-                name,
-                size: tree_size(&path),
-                modified: modified(&level).or_else(|| modified(&path)),
-                packs: count_entries(&path.join("world_behavior_packs.json"))
-                    + count_entries(&path.join("world_resource_packs.json")),
-                pack_ids: crate::packs::world_pack_ids(&path),
-                own_pack_ids: crate::packs::embedded_pack_ids(&path),
-                icon: icon(&path),
-                path: super::system::plain(&path),
-                folder,
-            }
-        })
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .map(|path| describe(&path))
         .collect();
     worlds.sort_by_key(|world| std::cmp::Reverse(world.modified));
     worlds
@@ -184,7 +189,7 @@ pub fn copy(from_root: &Path, folder: &str, to_root: &Path) -> Result<PathBuf> {
 }
 
 /// Copies a folder; `skip` names files at its top level to leave out.
-fn copy_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
+pub(super) fn copy_tree(from: &Path, to: &Path, skip: &[&str]) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)?.filter_map(|e| e.ok()) {
         if skip.iter().any(|name| entry.file_name() == *name) {
@@ -237,7 +242,7 @@ pub fn export(set_root: &Path, world_folder: &str, folder: &Path) -> Result<Path
 }
 
 /// The worlds folder of the player who played last, where new worlds go.
-fn worlds_parent(set_root: &Path) -> Result<PathBuf> {
+pub(super) fn worlds_parent(set_root: &Path) -> Result<PathBuf> {
     data::world_dirs(set_root)
         .into_iter()
         .max_by_key(|dir| {
@@ -256,7 +261,7 @@ fn worlds_parent(set_root: &Path) -> Result<PathBuf> {
 }
 
 /// A folder name nobody uses yet inside `parent`, like the game's own.
-fn new_folder(parent: &Path) -> String {
+pub(super) fn new_folder(parent: &Path) -> String {
     let stamp = Utc::now().timestamp_nanos_opt().unwrap_or_default() as u64;
     let mut folder = format!("{:012x}", stamp & 0xffff_ffff_ffff);
     while parent.join(&folder).exists() || parent.join(format!(".{folder}.importing")).exists() {

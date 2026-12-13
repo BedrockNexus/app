@@ -42,7 +42,11 @@ import {
 } from '@/components/ui/tooltip'
 import { useViewer } from '@/hooks/use-account'
 import { useJoin, useSelectedVersion, useVersions } from '@/hooks/use-versions'
-import type { ServerDetail, ServerStatus } from '@/lib/api/client'
+import {
+	isMissing,
+	type ServerDetail,
+	type ServerStatus,
+} from '@/lib/api/client'
 import {
 	serverDetailQuery,
 	serverGalleryQuery,
@@ -381,7 +385,11 @@ export function ServerPage() {
 			<DetailMissing
 				action={<BackLink />}
 				description={detail.error.message}
-				title="Server not found"
+				title={
+					isMissing(detail.error)
+						? 'Server not found'
+						: 'Couldn’t open this page'
+				}
 			/>
 		)
 	}

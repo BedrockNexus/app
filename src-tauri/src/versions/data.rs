@@ -132,6 +132,39 @@ pub fn world_dirs(set_root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The player folders in a data set (named by Xbox id), last used first.
+pub fn players(set_root: &Path) -> Vec<(String, std::time::SystemTime)> {
+    let mut found: Vec<_> = std::fs::read_dir(set_root.join("Users"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name() != "Shared")
+        .filter_map(|entry| {
+            let com_mojang = entry.path().join("games").join("com.mojang");
+            let used = std::fs::metadata(com_mojang.join("minecraftWorlds"))
+                .or_else(|_| std::fs::metadata(&com_mojang))
+                .and_then(|meta| meta.modified())
+                .ok()?;
+            Some((entry.file_name().to_string_lossy().to_string(), used))
+        })
+        .collect();
+    found.sort_by_key(|(_, used)| std::cmp::Reverse(*used));
+    found
+}
+
+/// Gives a data set the game hasn't opened yet a worlds folder for `player`.
+pub fn add_player(set_root: &Path, player: &str) -> Result<()> {
+    std::fs::create_dir_all(
+        set_root
+            .join("Users")
+            .join(player)
+            .join("games")
+            .join("com.mojang")
+            .join("minecraftWorlds"),
+    )?;
+    Ok(())
+}
+
 pub fn count_worlds(set_root: &Path) -> usize {
     world_dirs(set_root)
         .iter()

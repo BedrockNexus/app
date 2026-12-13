@@ -30,7 +30,12 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { ImportDialog } from '@/components/versions/import-dialog'
 import { CreateModdedDialog } from '@/components/versions/modded-dialogs'
+import {
+	OpenSharedSetupDialog,
+	ShareSetupDialog,
+} from '@/components/versions/share-dialogs'
 import { installedQueryKey } from '@/hooks/use-install'
 import { useInstalledPacks } from '@/hooks/use-installed'
 import {
@@ -49,6 +54,7 @@ import {
 	pickContentFiles,
 	setPackGlobal,
 } from '@/lib/native'
+import { isSharedSetup, pickSharedSetup } from '@/lib/transfer'
 import { cn } from '@/lib/utils'
 import {
 	importTemplate,
@@ -77,6 +83,9 @@ type Open =
 	| { type: 'add-to-world'; versionId: string; packs: WorldPack[] }
 	| { type: 'add-from-file'; paths: string[]; versionId: string | null }
 	| { type: 'world-packs'; versionId: string; folder: string }
+	| { type: 'share'; version: VersionInfo }
+	| { type: 'open-shared'; path: string }
+	| { type: 'import' }
 	| null
 
 let current: Open = null
@@ -97,6 +106,22 @@ export function openAddToWorld(versionId: string, packs: WorldPack[]) {
 /** Turns packs on and off in one world. */
 export function openWorldPacks(versionId: string, folder: string) {
 	set({ type: 'world-packs', versionId, folder })
+}
+
+/** Saves a version or setup as a file to send to someone. */
+export function openShare(version: VersionInfo) {
+	set({ type: 'share', version })
+}
+
+/** Asks for a shared setup file, then shows what's in it. */
+export async function openSharedSetup() {
+	const path = await pickSharedSetup()
+	if (path) set({ type: 'open-shared', path })
+}
+
+/** Copies worlds, packs and mods from another launcher. */
+export function openImport() {
+	set({ type: 'import' })
 }
 
 /** Adds files from this PC; with no paths it asks for them first. */
@@ -139,6 +164,23 @@ export function ContentDialogsHost() {
 					versionId={open.versionId}
 				/>
 			) : null}
+			{open?.type === 'share' ? (
+				<ShareSetupDialog
+					key={open.version.id}
+					onClose={() => set(null)}
+					version={open.version}
+				/>
+			) : null}
+			{open?.type === 'open-shared' ? (
+				<OpenSharedSetupDialog
+					key={open.path}
+					onClose={() => set(null)}
+					path={open.path}
+				/>
+			) : null}
+			{open?.type === 'import' ? (
+				<ImportDialog onClose={() => set(null)} />
+			) : null}
 			{open?.type === 'add-from-file' ? (
 				<AddFromFileDialog
 					defaultVersionId={open.versionId}
@@ -161,7 +203,11 @@ function useFileDrop() {
 				return
 			}
 			setDragging(false)
-			if (event.type === 'drop' && event.paths.length) {
+			if (event.type !== 'drop') return
+			const shared = event.paths.find(isSharedSetup)
+			if (shared) {
+				set({ type: 'open-shared', path: shared })
+			} else if (event.paths.length) {
 				set({
 					type: 'add-from-file',
 					paths: event.paths,
@@ -188,7 +234,8 @@ function DropOverlay() {
 					Drop to add to Minecraft
 				</span>
 				<span className="text-muted-foreground text-sm">
-					.mcpack, .mcaddon, .mcworld, .mctemplate or .zip
+					.mcpack, .mcaddon, .mcworld, .mctemplate, .zip or a shared
+					setup
 				</span>
 			</div>
 		</div>

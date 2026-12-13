@@ -288,7 +288,9 @@ function PackMenu({
 	const remove = useMutation({
 		mutationFn: () => uninstallPack(pack.path, version?.id ?? null),
 		onSuccess: () => {
-			toast.success(`Removed ${pack.name}`)
+			toast.success(
+				`${pack.linked ? 'Unlinked' : 'Removed'} ${pack.name}`,
+			)
 			queryClient.invalidateQueries({ queryKey: installedQueryKey })
 		},
 		onError: (error) =>
@@ -346,17 +348,21 @@ function PackMenu({
 						variant="destructive"
 					>
 						<HugeiconsIcon icon={Delete02Icon} />
-						Uninstall{version ? ` from ${version.version}` : ''}
+						{pack.linked ? 'Unlink' : 'Uninstall'}
+						{version ? ` from ${version.version}` : ''}
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<Dialog onOpenChange={setConfirm} open={confirm}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Remove {pack.name}?</DialogTitle>
+						<DialogTitle>
+							{pack.linked ? 'Unlink' : 'Remove'} {pack.name}?
+						</DialogTitle>
 						<DialogDescription>
-							This deletes the pack folder from{' '}
-							{version ? versionLabel(version) : 'Minecraft'}.
+							{pack.linked
+								? `Your files in ${pack.linked} stay as they are. Only the link from ${version ? versionLabel(version) : 'Minecraft'} goes away.`
+								: `This deletes the pack folder from ${version ? versionLabel(version) : 'Minecraft'}.`}{' '}
 							Worlds that use it will ask for it again when you
 							open them.
 						</DialogDescription>
@@ -375,7 +381,7 @@ function PackMenu({
 							}}
 							variant="destructive"
 						>
-							Remove
+							{pack.linked ? 'Unlink' : 'Remove'}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
@@ -422,6 +428,7 @@ function GlobalSwitch({
 
 function packDetail(pack: InstalledPack, update: string | null) {
 	const parts = [
+		pack.linked ? 'linked folder' : null,
 		update ? `${pack.source?.version ?? pack.version} → ${update}` : null,
 		!update ? `v${pack.source?.version ?? pack.version}` : null,
 		pack.kind === 'resource' && pack.global !== null
@@ -498,7 +505,10 @@ export function PacksTab({
 	// Not on in any world and not global: nothing in this version uses it.
 	const unused = all.filter(
 		(pack) =>
-			pack.kind !== 'skin' && pack.worlds === 0 && pack.global !== true,
+			pack.kind !== 'skin' &&
+			pack.worlds === 0 &&
+			pack.global !== true &&
+			!pack.linked,
 	)
 	const showUnused = unusedOnly && unused.length > 0
 	const list = showUnused ? unused : all
@@ -933,7 +943,7 @@ export function LibraryPage() {
 	const version = useSelectedVersion()
 	const list = versions.data?.versions ?? []
 	const packs = useInstalledPacks(version?.id ?? null)
-	const { updates: pending } = usePackUpdates()
+	const { updates: pending, error: updatesError } = usePackUpdates()
 	const { run: runUpdates, running: updating } = useUpdateAll()
 	const updateAll = () => runUpdates(pending)
 
@@ -1029,6 +1039,7 @@ export function LibraryPage() {
 			) : tab === 'updates' ? (
 				isTauri() ? (
 					<UpdatesList
+						error={updatesError}
 						onUpdate={runUpdates}
 						running={updating}
 						updates={pending}

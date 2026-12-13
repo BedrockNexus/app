@@ -128,6 +128,8 @@ pub struct InstalledPack {
     pub global: Option<bool>,
     /// Behavior and resource packs: how many worlds turn it on.
     pub worlds: Option<usize>,
+    /// The creator's own folder, when the pack is a link to one.
+    pub linked: Option<String>,
 }
 
 /// Packs often name themselves with Minecraft colour codes (§a) and
@@ -201,7 +203,12 @@ pub fn list(com_mojang: &Path, records: &Records) -> Vec<InstalledPack> {
                 description: display_text(&manifest.header.description, ""),
                 kind,
                 icon: read_icon(&dir),
-                source: records.source_for(&uuid, &manifest.version()).cloned(),
+                // A creator's folder is never replaced by a release.
+                source: match linked_to(&dir) {
+                    Some(_) => None,
+                    None => records.source_for(&uuid, &manifest.version()).cloned(),
+                },
+                linked: linked_to(&dir).map(|path| crate::versions::system::plain(&path)),
                 path: dir,
                 uuid,
             });
@@ -593,6 +600,16 @@ pub fn copy_used_packs(from: &Path, worlds: &[PathBuf], to: &Path) -> crate::err
             }
         }
     }
+    copy_packs(from, to, &wanted)
+}
+
+/// Copies every pack in one packs folder that another doesn't have yet.
+pub fn copy_all_packs(from: &Path, to: &Path) -> crate::error::Result<usize> {
+    let all: Vec<String> = installed_by_uuid(from).into_keys().collect();
+    copy_packs(from, to, &all)
+}
+
+fn copy_packs(from: &Path, to: &Path, wanted: &[String]) -> crate::error::Result<usize> {
     if wanted.is_empty() {
         return Ok(0);
     }
@@ -600,10 +617,10 @@ pub fn copy_used_packs(from: &Path, worlds: &[PathBuf], to: &Path) -> crate::err
     let source = installed_by_uuid(from);
     let mut copied = 0;
     for id in wanted {
-        if have.contains_key(&id) {
+        if have.contains_key(id) {
             continue;
         }
-        let Some((dir, _)) = source.get(&id) else {
+        let Some((dir, _)) = source.get(id) else {
             continue;
         };
         let (Some(folder), Some(name)) = (dir.parent().and_then(Path::file_name), dir.file_name())
@@ -636,11 +653,120 @@ pub fn embedded_pack_ids(world: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Where a linked pack really is; `None` for a pack that's a plain folder.
+pub fn linked_to(dir: &Path) -> Option<PathBuf> {
+    std::fs::symlink_metadata(dir)
+        .ok()?
+        .file_type()
+        .is_symlink()
+        .then(|| std::fs::read_link(dir).ok())?
+}
+
+/// Removes a pack. A linked one only loses its link, never its files.
+pub fn remove_dir(dir: &Path) -> std::io::Result<()> {
+    if linked_to(dir).is_some() {
+        std::fs::remove_dir(dir)
+    } else {
+        std::fs::remove_dir_all(dir)
+    }
+}
+
+/// The packs in a creator's project: the folder itself, or folders in it.
+fn packs_in(folder: &Path) -> Vec<(PathBuf, Manifest, PackKind)> {
+    fn walk(dir: &Path, depth: u8, found: &mut Vec<(PathBuf, Manifest, PackKind)>) {
+        if let Some(manifest) = read_manifest(dir) {
+            if let Some(kind) = manifest.kind() {
+                found.push((dir.to_path_buf(), manifest, kind));
+            }
+            return;
+        }
+        if depth == 0 {
+            return;
+        }
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let skip =
+                name.starts_with('.') || ["node_modules", "build", "dist"].contains(&name.as_str());
+            if !skip && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                walk(&entry.path(), depth - 1, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(folder, 2, &mut found);
+    found
+}
+
+/// Links a creator's pack folders into the game's development folders, so
+/// the game reads the files they're editing. Returns the packs' names.
+pub fn link_folder(com_mojang: &Path, folder: &Path) -> crate::error::Result<Vec<String>> {
+    let fail = |text: &str| Err(crate::error::Error::Other(text.into()));
+    let Ok(folder) = folder.canonicalize() else {
+        return fail("That folder isn't there any more.");
+    };
+    if com_mojang
+        .canonicalize()
+        .is_ok_and(|root| folder.starts_with(root))
+    {
+        return fail("That folder is already one of Minecraft's. Pick the one you edit.");
+    }
+    let found: Vec<_> = packs_in(&folder)
+        .into_iter()
+        .filter(|(_, _, kind)| *kind != PackKind::Skin)
+        .collect();
+    if found.is_empty() {
+        return fail(
+            "No behavior or resource pack was found there. A pack's folder has a manifest.json in it.",
+        );
+    }
+    let mut names = Vec::new();
+    for (dir, manifest, kind) in found {
+        let parent = com_mojang.join(match kind {
+            PackKind::Behavior => "development_behavior_packs",
+            _ => "development_resource_packs",
+        });
+        std::fs::create_dir_all(&parent)?;
+        let already = std::fs::read_dir(&parent)?.flatten().any(|entry| {
+            linked_to(&entry.path()).is_some()
+                && entry.path().canonicalize().is_ok_and(|real| real == dir)
+        });
+        let fallback = dir
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        names.push(display_text(&manifest.header.name, &fallback));
+        if already {
+            continue;
+        }
+        let name = crate::install::folder_name(&manifest);
+        let mut link = parent.join(&name);
+        let mut n = 2;
+        while std::fs::symlink_metadata(&link).is_ok() {
+            link = parent.join(format!("{name}-{n}"));
+            n += 1;
+        }
+        junction::create(crate::versions::system::plain(&dir), &link).map_err(|error| {
+            crate::error::Error::Other(format!(
+                "Couldn't link {} ({error}). It has to be on a drive in this PC.",
+                crate::versions::system::plain(&dir)
+            ))
+        })?;
+    }
+    Ok(names)
+}
+
 /// True when `path` is a direct child of one of com.mojang's pack folders.
 pub fn is_pack_dir(com_mojang: &Path, path: &Path) -> bool {
-    let Ok(path) = path.canonicalize() else {
+    // Only the parent is resolved: a linked pack itself points elsewhere.
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return false;
     };
+    let Ok(path) = parent.canonicalize().map(|parent| parent.join(name)) else {
+        return false;
+    };
+    if !path.is_dir() {
+        return false;
+    }
     crate::minecraft::PACK_DIRS.iter().any(|(folder, _)| {
         com_mojang
             .join(folder)
@@ -707,6 +833,43 @@ mod tests {
 
         remove_world_ref(&world, "BBBB0000-0000-4000-8000-000000000002").unwrap();
         assert!(world_pack_ids(&world).is_empty());
+    }
+
+    #[test]
+    fn links_a_creators_packs_and_never_deletes_their_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let com = temp.path().join("data/Users/Shared/games/com.mojang");
+        let project = temp.path().join("project");
+        let uuid = "aaaaaaaa-0000-4000-8000-000000000001";
+        write_pack(&project.join("packs/BP"), uuid, "data", None);
+        write_pack(
+            &project.join("packs/RP"),
+            "aaaaaaaa-0000-4000-8000-000000000002",
+            "resources",
+            None,
+        );
+        write_pack(&project.join("node_modules/x"), uuid, "data", None);
+        assert_eq!(link_folder(&com, &project).unwrap().len(), 2);
+        // Linking twice changes nothing.
+        link_folder(&com, &project).unwrap();
+        let packs = list(&com, &Records::default());
+        assert_eq!(packs.len(), 2);
+        assert!(packs.iter().all(|pack| pack.linked.is_some()));
+        assert!(link_folder(&com, &com.join("development_behavior_packs")).is_err());
+
+        let link = packs
+            .iter()
+            .find(|pack| pack.kind == PackKind::Behavior)
+            .unwrap()
+            .path
+            .clone();
+        assert!(is_pack_dir(&com, &link));
+        remove_dir(&link).unwrap();
+        assert!(!link.exists());
+        assert!(project.join("packs/BP/manifest.json").is_file());
+        // Deleting the whole setup leaves the creator's files too.
+        std::fs::remove_dir_all(temp.path().join("data")).unwrap();
+        assert!(project.join("packs/RP/manifest.json").is_file());
     }
 
     #[test]

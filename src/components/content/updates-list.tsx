@@ -150,10 +150,12 @@ function UpdateRow({ update, first }: { update: PackUpdate; first: boolean }) {
 /** Updates from every version and setup, grouped by where the packs live. */
 export function UpdatesList({
 	updates,
+	error,
 	running,
 	onUpdate,
 }: {
 	updates: PackUpdate[]
+	error: Error | null
 	running: boolean
 	onUpdate: (updates: PackUpdate[]) => void
 }) {
@@ -161,10 +163,15 @@ export function UpdatesList({
 		return (
 			<Empty className="border">
 				<EmptyHeader>
-					<EmptyTitle>Everything is up to date</EmptyTitle>
+					<EmptyTitle>
+						{error
+							? 'Couldn’t check for updates'
+							: 'Everything is up to date'}
+					</EmptyTitle>
 					<EmptyDescription>
-						Updates for packs installed from BedrockNexus, in every
-						version and setup, show up here.
+						{error
+							? error.message
+							: 'Updates for packs installed from BedrockNexus, in every version and setup, show up here.'}
 					</EmptyDescription>
 				</EmptyHeader>
 			</Empty>

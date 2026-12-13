@@ -229,15 +229,102 @@ fn uninstall_pack(
         .0
         .lock()
         .map_err(|_| Error::Other("Install lock poisoned".into()))?;
+    let linked = packs::linked_to(&path).is_some();
     let manifest = packs::read_manifest(&path);
-    std::fs::remove_dir_all(&path)?;
-    if let Some(manifest) = manifest {
+    packs::remove_dir(&path)?;
+    if let Some(manifest) = manifest.filter(|_| !linked) {
         let data_dir = data_dir(&app)?;
         let mut records = Records::load(&data_dir);
         records.remove(&manifest.uuid(), &manifest.version());
         records.save(&data_dir)?;
     }
     Ok(())
+}
+
+/// Links a creator's project into a version, so the game reads their files.
+#[tauri::command]
+async fn pack_link_folder(
+    app: AppHandle,
+    path: PathBuf,
+    version_id: Option<String>,
+) -> Result<Vec<String>> {
+    blocking(move || {
+        let lock = app.state::<InstallLock>();
+        let _guard = lock
+            .0
+            .lock()
+            .map_err(|_| Error::Other("Install lock poisoned".into()))?;
+        packs::link_folder(&versions::com_mojang(&app, version_id.as_deref())?, &path)
+    })
+    .await
+}
+
+/// Saves a version or setup as a file to share.
+#[tauri::command]
+async fn share_export(
+    app: AppHandle,
+    id: String,
+    options: versions::share::ShareOptions,
+    path: PathBuf,
+) -> Result<()> {
+    blocking(move || versions::share::export(&app, &id, &options, &path)).await
+}
+
+#[tauri::command]
+fn share_file_name(name: String) -> String {
+    versions::share::file_name(&name)
+}
+
+#[tauri::command]
+async fn share_read(path: PathBuf) -> Result<versions::share::SharedSetup> {
+    blocking(move || versions::share::read(&path)).await
+}
+
+/// Unpacks what's inside a shared file into a version or setup.
+#[tauri::command]
+async fn share_add(
+    app: AppHandle,
+    id: String,
+    path: PathBuf,
+    worlds: bool,
+) -> Result<versions::share::Added> {
+    blocking(move || {
+        let lock = app.state::<InstallLock>();
+        let _guard = lock
+            .0
+            .lock()
+            .map_err(|_| Error::Other("Install lock poisoned".into()))?;
+        versions::share::add(&app, &id, &path, worlds)
+    })
+    .await
+}
+
+/// Other launchers' worlds, packs and mods on this PC.
+#[tauri::command]
+async fn import_sources() -> Result<Vec<versions::import::Source>> {
+    blocking(|| Ok(versions::import::sources())).await
+}
+
+#[tauri::command]
+async fn import_scan(path: PathBuf) -> Result<versions::import::Source> {
+    blocking(move || versions::import::scan(&path)).await
+}
+
+#[tauri::command]
+async fn import_run(
+    app: AppHandle,
+    id: String,
+    wanted: versions::import::Wanted,
+) -> Result<versions::import::Imported> {
+    blocking(move || {
+        let lock = app.state::<InstallLock>();
+        let _guard = lock
+            .0
+            .lock()
+            .map_err(|_| Error::Other("Install lock poisoned".into()))?;
+        versions::import::run(&app, &id, &wanted)
+    })
+    .await
 }
 
 /// Turns a resource pack on or off for every world in a version.
@@ -768,6 +855,14 @@ pub fn run() {
             join_server,
             presence_refresh,
             set_pack_global,
+            pack_link_folder,
+            share_export,
+            share_file_name,
+            share_read,
+            share_add,
+            import_sources,
+            import_scan,
+            import_run,
             versions_overview,
             versions_available,
             versions_installing,
