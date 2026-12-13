@@ -17,12 +17,12 @@ use super::catalog::{self, Edition, PackageVersion};
 use super::{
     InstalledVersion, MODDED_PREFIX, VersionInfo, VersionsState, backup_worlds, begin_install,
     clear_registered, close_game_first, data, data_root, download, download_path, emit,
-    end_install, job, job_paths, read_file, record_kept_copy, require_owned, run_job, system,
-    versions_dir, with_file,
+    end_install, import, job, job_paths, read_file, record_kept_copy, require_owned, run_job,
+    system, versions_dir, with_file,
 };
 use crate::error::{Error, Result};
 use crate::install::{self, InstallRequest};
-use crate::modded::{self, levi, mods};
+use crate::modded::{self, foreign, levi, mods};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -167,12 +167,14 @@ fn check_cancelled(cancel: &AtomicBool) -> Result<()> {
     Ok(())
 }
 
-/// Puts the game at `target`, unchanged: linked to a version already here, or
-/// downloaded from Microsoft. Returns how much of it is linked.
+/// Puts the game at `target`, unchanged: linked to a version already here or
+/// to another launcher's copy, or downloaded from Microsoft. Returns how much
+/// of it is linked. `game_from` is a folder to look in first.
 async fn place_game(
     app: &AppHandle,
     id: &str,
     build: PackageVersion,
+    game_from: Option<&Path>,
     target: &Path,
     cancel: &AtomicBool,
 ) -> Result<u64> {
@@ -185,6 +187,25 @@ async fn place_game(
     }
 
     require_owned(app, Edition::Release)?;
+    let mut folders: Vec<PathBuf> = game_from.map(Path::to_path_buf).into_iter().collect();
+    folders.extend(import::game_folders());
+    say(app, id, "Looking for the game on this PC");
+    let to = target.to_path_buf();
+    let linked = tauri::async_runtime::spawn_blocking(move || {
+        let game = foreign::find(&folders, build)?;
+        modded::link_foreign(&game, &to)
+            .inspect_err(|_| {
+                let _ = std::fs::remove_dir_all(&to);
+            })
+            .ok()
+    })
+    .await
+    .map_err(|error| Error::Other(error.to_string()))?;
+    if let Some(linked) = linked {
+        return Ok(linked);
+    }
+    check_cancelled(cancel)?;
+
     let entry = catalog::exact(&app.state::<VersionsState>().catalog, build).await?;
     let msixvc = download_path(app, &entry.id)?;
     if !msixvc.is_file() {
@@ -250,6 +271,7 @@ async fn build_folder(
     app: &AppHandle,
     id: &str,
     release: &levi::LoaderRelease,
+    game_from: Option<&Path>,
     target: &Path,
     cancel: &AtomicBool,
 ) -> Result<u64> {
@@ -259,7 +281,7 @@ async fn build_folder(
     if !loader_dll(app)?.is_file() {
         return Err(modded::missing_loader());
     }
-    let linked = place_game(app, id, build, target, cancel).await?;
+    let linked = place_game(app, id, build, game_from, target, cancel).await?;
     check_cancelled(cancel)?;
     add_loaders(app, id, target, build, &release.version).await?;
     check_cancelled(cancel)?;
@@ -273,6 +295,7 @@ pub async fn create(
     name: &str,
     loader_version: &str,
     copy_from: Option<&str>,
+    game_from: Option<&Path>,
 ) -> Result<String> {
     let name = check_name(app, name, None)?;
     if copy_from.is_some() {
@@ -284,7 +307,7 @@ pub async fn create(
     let result = async {
         say(app, &id, "Getting ready");
         let release = levi::release(loader_version).await?;
-        let size = build_folder(app, &id, &release, &target, &cancel).await?;
+        let size = build_folder(app, &id, &release, game_from, &target, &cancel).await?;
         if let Some(from) = copy_from {
             say(app, &id, "Copying worlds");
             copy_data(&data_root(app, from)?.1, &modded::data_dir(&target))?;
@@ -444,7 +467,7 @@ pub async fn update(
             add_loaders(app, id, &version.path, build, &release.version).await?;
             (version.path.clone(), version.size)
         } else {
-            let size = build_folder(app, id, &release, &target, &cancel).await?;
+            let size = build_folder(app, id, &release, None, &target, &cancel).await?;
             close_game_first()?;
             say(app, id, "Moving your worlds and mods");
             modded::move_contents(&version.path, &target)?;

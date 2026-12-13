@@ -57,8 +57,15 @@ export function createModded(
 	name: string,
 	loaderVersion: string,
 	copyFrom: string | null,
+	/** Another launcher's folder that may hold this build of the game. */
+	gameFrom: string | null = null,
 ) {
-	return invoke<string>('modded_create', { name, loaderVersion, copyFrom })
+	return invoke<string>('modded_create', {
+		name,
+		loaderVersion,
+		copyFrom,
+		gameFrom,
+	})
 }
 
 export function renameModded(id: string, name: string) {

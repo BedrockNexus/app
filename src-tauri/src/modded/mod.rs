@@ -1,7 +1,7 @@
 //! Modded versions: a game folder of its own with LeviLamina and mods in it.
 //!
 //! Microsoft's files are hard links to a vanilla version of the same build
-//! when there is one, so a modded version adds little to the disk. The exe is
+//! when there is one, or to another launcher's copy of it (see `foreign`), so a modded version adds little to the disk. The exe is
 //! always a copy, because loading mods means changing it; Microsoft's own one
 //! stays beside it for repairs.
 //!
@@ -11,9 +11,11 @@
 //! PreLoader loads the mods. The rest of the app treats a modded version like
 //! any other: see `versions`.
 
+pub mod foreign;
 pub mod levi;
 pub mod mods;
 pub mod pe;
+pub mod signature;
 
 use std::path::{Path, PathBuf};
 
@@ -60,6 +62,20 @@ pub fn has_game(root: &Path) -> bool {
 /// `from` may be a modded version; only the game is taken from it. Returns
 /// how many bytes are links, so take no room.
 pub fn link_game(from: &Path, to: &Path) -> Result<u64> {
+    let exe = [CLEAN_EXE, EXE]
+        .map(|name| from.join(name))
+        .into_iter()
+        .find(|path| path.is_file())
+        .ok_or_else(|| Error::Other("That version's files are missing.".into()))?;
+    link_files(from, &exe, to, &[])
+}
+
+/// The same from another launcher's copy.
+pub fn link_foreign(game: &foreign::Game, to: &Path) -> Result<u64> {
+    link_files(&game.root, &game.exe, to, &game.skip)
+}
+
+fn link_files(from: &Path, exe: &Path, to: &Path, extra: &[String]) -> Result<u64> {
     fn walk(from: &Path, to: &Path, skip: &[&str]) -> Result<u64> {
         std::fs::create_dir_all(to)?;
         let mut linked = 0;
@@ -85,17 +101,14 @@ pub fn link_game(from: &Path, to: &Path) -> Result<u64> {
         }
         Ok(linked)
     }
-    let exe = [CLEAN_EXE, EXE]
-        .map(|name| from.join(name))
-        .into_iter()
-        .find(|path| path.is_file())
-        .ok_or_else(|| Error::Other("That version's files are missing.".into()))?;
-    let mut linked = walk(from, to, &ADDED)?;
+    let mut skip = ADDED.to_vec();
+    skip.extend(extra.iter().map(String::as_str));
+    let mut linked = walk(from, to, &skip)?;
     let clean = to.join(CLEAN_EXE);
-    if std::fs::hard_link(&exe, &clean).is_ok() {
+    if std::fs::hard_link(exe, &clean).is_ok() {
         linked += std::fs::metadata(&clean)?.len();
     } else {
-        std::fs::copy(&exe, &clean)?;
+        std::fs::copy(exe, &clean)?;
     }
     Ok(linked)
 }

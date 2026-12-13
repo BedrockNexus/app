@@ -698,8 +698,16 @@ async fn modded_create(
     name: String,
     loader_version: String,
     copy_from: Option<String>,
+    game_from: Option<PathBuf>,
 ) -> Result<String> {
-    versions::modded::create(&app, &name, &loader_version, copy_from.as_deref()).await
+    versions::modded::create(
+        &app,
+        &name,
+        &loader_version,
+        copy_from.as_deref(),
+        game_from.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]

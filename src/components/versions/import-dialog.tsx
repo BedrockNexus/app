@@ -79,7 +79,12 @@ async function bring(
 		let id = 'id' in target ? target.id : null
 		if (!id && 'loader' in target) {
 			ensureListening()
-			id = await createModded(target.name, target.loader, null)
+			id = await createModded(
+				target.name,
+				target.loader,
+				null,
+				source.path,
+			)
 		}
 		if (!id) return
 		const done = await runImport(id, { path: source.path, ...wanted })
@@ -377,6 +382,13 @@ function ImportFrom({
 									Install a version of Minecraft first.
 								</p>
 							)}
+							{target === NEW_MODDED ? (
+								<p className="text-muted-foreground text-xs">
+									Uses the game files already on this PC when
+									they match Microsoft’s. Otherwise Minecraft
+									is downloaded again.
+								</p>
+							) : null}
 							{tooOld ? (
 								<p className="text-amber-300 text-xs">
 									These worlds were played in {source.version}

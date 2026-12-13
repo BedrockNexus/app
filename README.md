@@ -27,7 +27,9 @@ the public catalog API at `https://api.bedrocknexus.com/v1`.
   BedrockNexus go in as references and download again; anything else goes in the
   file, and worlds only if you pick them.
 - **Importing** copies worlds, packs and LeviLamina mods from LeviLauncher,
-  Bedrock Launcher, an older Microsoft Store install or any folder.
+  Bedrock Launcher, an older Microsoft Store install or any folder. A modded
+  version reuses that launcher's copy of the game instead of downloading it
+  again, if Microsoft's signature and the version check out.
 - **For creators**: link the folder you're working in, and Minecraft reads your
   pack from there.
 - **Servers** can be added to Minecraft's server list with one click.
@@ -88,6 +90,7 @@ src-tauri/src/
     share.rs         Setups as a file
     import.rs        Worlds, packs and mods from other launchers
   modded/            LeviLamina: releases, patching the game, mods
+    foreign.rs       Game copies another launcher already unpacked
 scripts/
   build-loader.ps1   Builds the folder loader for modded versions
   ui-drift.ts        Compares shared components with the website

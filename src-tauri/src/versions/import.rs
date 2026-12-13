@@ -193,6 +193,28 @@ fn levi_instance(dir: &Path) -> Option<Source> {
     source(dir, name, "levilauncher", short_version(&meta.game_version))
 }
 
+fn levi_instances(local: &Path) -> Vec<PathBuf> {
+    let levi = local.join("LeviLauncher");
+    ["Instances", "versions"]
+        .iter()
+        .flat_map(|dir| folders(&levi.join(dir)))
+        .collect()
+}
+
+/// Folders where other launchers keep an unpacked game.
+pub fn game_folders() -> Vec<PathBuf> {
+    let mut list = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        list.extend(levi_instances(&local));
+    }
+    if let Some(roaming) = std::env::var_os("APPDATA").map(PathBuf::from) {
+        list.extend(folders(
+            &roaming.join(".minecraft_bedrock").join("versions"),
+        ));
+    }
+    list
+}
+
 /// Other launchers' worlds, packs and mods on this PC.
 pub fn sources() -> Vec<Source> {
     let mut list = Vec::new();
@@ -207,14 +229,11 @@ pub fn sources() -> Vec<Source> {
             let state = local.join("Packages").join(package).join("LocalState");
             list.extend(source(&state.join("games"), name.into(), "store", None));
         }
-        let levi = local.join("LeviLauncher");
-        for dir in ["Instances", "versions"] {
-            list.extend(
-                folders(&levi.join(dir))
-                    .iter()
-                    .filter_map(|path| levi_instance(path)),
-            );
-        }
+        list.extend(
+            levi_instances(&local)
+                .iter()
+                .filter_map(|path| levi_instance(path)),
+        );
     }
     if let Some(roaming) = std::env::var_os("APPDATA").map(PathBuf::from) {
         let installations = roaming.join(".minecraft_bedrock").join("installations");
