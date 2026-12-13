@@ -38,9 +38,7 @@ import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/versions'
 
 const NAV_CLASS =
-	'flex items-center gap-3 rounded-md px-3 py-2.5 font-display font-semibold text-[15px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground'
-const ACTIVE_CLASS =
-	'bg-sidebar-accent text-foreground shadow-[inset_2px_0_0_var(--primary)]'
+	'flex items-center gap-3 rounded-md px-3 py-2.5 font-display font-semibold text-[15px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-foreground'
 
 function NavItem({ icon, label }: { icon: IconSvgElement; label: string }) {
 	return (
@@ -156,21 +154,22 @@ function Sidebar() {
 			<nav aria-label="Main" className="flex flex-col gap-0.5">
 				<Link
 					activeOptions={{ exact: true }}
-					activeProps={{ className: ACTIVE_CLASS }}
 					className={NAV_CLASS}
 					to="/"
 				>
 					<NavItem icon={Home01Icon} label="Home" />
 				</Link>
 				<Link
-					className={cn(NAV_CLASS, discover && ACTIVE_CLASS)}
+					className={cn(
+						NAV_CLASS,
+						discover && 'bg-sidebar-accent text-foreground',
+					)}
 					params={{ section: 'addons' }}
 					to="/browse/$section"
 				>
 					<NavItem icon={Compass01Icon} label="Discover" />
 				</Link>
 				<Link
-					activeProps={{ className: ACTIVE_CLASS }}
 					className={NAV_CLASS}
 					search={{ tab: 'installed' }}
 					to="/library"
@@ -179,7 +178,6 @@ function Sidebar() {
 					<Badge count={updates} label={`${updates} updates`} />
 				</Link>
 				<Link
-					activeProps={{ className: ACTIVE_CLASS }}
 					className={NAV_CLASS}
 					search={{ tab: 'installed' }}
 					to="/versions"
