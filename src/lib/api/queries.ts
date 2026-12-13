@@ -289,3 +289,78 @@ export function serverReviewsQuery(id: string) {
 			),
 	})
 }
+
+// --- LeviLamina mods ---------------------------------------------------------
+
+export type ModSort = 'latest' | 'rating'
+
+/** Mods that run in the game; the API's server-only ones are left out. */
+export function modListQuery(filters: {
+	q: string
+	sort: ModSort
+	category: string[]
+}) {
+	return infiniteQueryOptions({
+		queryKey: ['mods', 'list', filters],
+		initialPageParam: undefined as string | undefined,
+		placeholderData: keepPreviousData,
+		queryFn: async ({ pageParam, signal }) =>
+			unwrap(
+				await api.GET('/v1/mods', {
+					params: {
+						query: {
+							// Lists filtered by runsOn come as one page.
+							limit: 48,
+							cursor: pageParam,
+							q: filters.q || undefined,
+							sort: filters.sort,
+							category: filters.category.length
+								? filters.category
+								: undefined,
+							runsOn: ['client'],
+						},
+					},
+					signal,
+				}),
+			),
+		getNextPageParam: (last) =>
+			last.pagination.hasMore
+				? (last.pagination.nextCursor ?? undefined)
+				: undefined,
+	})
+}
+
+export function modDetailQuery(id: string) {
+	return queryOptions({
+		queryKey: ['mods', 'detail', id],
+		queryFn: async ({ signal }) =>
+			unwrap(
+				await api.GET('/v1/mods/{reference}', {
+					params: { path: { reference: id } },
+					signal,
+				}),
+			).data,
+	})
+}
+
+/** A mod's releases, newest first. */
+export function modReleasesQuery(id: string) {
+	return queryOptions({
+		queryKey: ['mods', 'releases', id],
+		staleTime: 5 * 60 * 1000,
+		queryFn: async ({ signal }) =>
+			unwrap(
+				await api.GET('/v1/mods/{reference}/releases', {
+					params: { path: { reference: id } },
+					signal,
+				}),
+			).data,
+	})
+}
+
+export const modCategoriesQuery = queryOptions({
+	queryKey: ['mod-categories'],
+	staleTime: 60 * 60 * 1000,
+	queryFn: async ({ signal }) =>
+		unwrap(await api.GET('/v1/mod-categories', { signal })).data,
+})

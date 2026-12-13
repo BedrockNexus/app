@@ -16,3 +16,6 @@ src-tauri/gen/schemas
 Thumbs.db
 *.log
 !.env.example
+
+# Built by scripts/build-loader.ps1
+src-tauri/resources/loader/*.dll

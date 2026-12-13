@@ -27,6 +27,7 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ModdedTag } from '@/components/versions/modded-card'
 import { GameUpdateNotice } from '@/components/versions/update-dialog'
 import { useViewer } from '@/hooks/use-account'
 import { useVersionUpdates } from '@/hooks/use-game-updates'
@@ -64,6 +65,10 @@ function SectionTitle({
 const CARD = 'flex items-center gap-3 rounded-lg border bg-card p-3'
 
 function versionNote(version: VersionInfo) {
+	if (version.modded) {
+		const { mods } = version.modded
+		return `Minecraft ${version.version} · ${mods} mod${mods === 1 ? '' : 's'}`
+	}
 	if (version.source === 'store') return 'Microsoft Store · your main worlds'
 	return version.ownData ? 'Its own worlds and packs' : 'Your main worlds'
 }
@@ -74,6 +79,8 @@ function PlayHero() {
 	const play = usePlay()
 	const list = versions.data?.versions ?? []
 	const running = versions.data?.running
+	const playing =
+		running && (list.find((item) => item.id === running.id) ?? running)
 
 	const hero =
 		'relative flex flex-wrap items-end gap-7 rounded-lg border bg-card p-8 [background-image:repeating-linear-gradient(0deg,rgba(255,255,255,0.025)_0_2px,transparent_2px_32px),repeating-linear-gradient(90deg,rgba(255,255,255,0.025)_0_2px,transparent_2px_32px)]'
@@ -123,11 +130,13 @@ function PlayHero() {
 					{running ? 'Playing now' : 'Ready to play'}
 				</h1>
 				<p className="max-w-[480px] text-muted-foreground leading-normal">
-					{running
-						? `${versionLabel(running)} is running. Close it to switch versions.`
-						: selected.ownData
-							? 'This version keeps its own worlds and packs, so nothing you made in other versions is touched.'
-							: 'Your worlds and packs are ready. Pick another version below any time.'}
+					{playing
+						? `${versionLabel(playing)} is running. Close it to switch versions.`
+						: selected.modded
+							? `Minecraft ${selected.version} with LeviLamina and its own worlds. Nothing here touches your normal versions.`
+							: selected.ownData
+								? 'This version keeps its own worlds and packs, so nothing you made in other versions is touched.'
+								: 'Your worlds and packs are ready. Pick another version below any time.'}
 				</p>
 				<div className="mt-1 flex flex-wrap gap-2 text-secondary-foreground text-xs">
 					<span className="inline-flex h-7 items-center gap-1.5 rounded-md bg-secondary px-2.5">
@@ -142,6 +151,17 @@ function PlayHero() {
 						{selected.worlds} world
 						{selected.worlds === 1 ? '' : 's'}
 					</span>
+					{selected.modded ? (
+						<Link
+							className="inline-flex h-7 items-center rounded-md bg-violet-400/10 px-2.5 text-violet-300 hover:bg-violet-400/20"
+							params={{ id: selected.id }}
+							search={{ tab: 'mods' }}
+							to="/versions/$id"
+						>
+							{selected.modded.mods} mod
+							{selected.modded.mods === 1 ? '' : 's'}
+						</Link>
+					) : null}
 				</div>
 			</div>
 			<div className="flex flex-[0_1_320px] flex-col items-stretch gap-2.5">
@@ -199,6 +219,8 @@ function PlayHero() {
 											<span className="rounded-sm bg-primary/15 px-1.5 font-semibold text-[11px] text-primary">
 												Default
 											</span>
+										) : version.modded ? (
+											<ModdedTag />
 										) : version.edition === 'preview' ? (
 											<span className="rounded-sm bg-secondary px-1.5 font-semibold text-[11px] text-muted-foreground">
 												Preview

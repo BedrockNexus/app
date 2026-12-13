@@ -22,10 +22,15 @@ import {
 import { ProjectIcon } from '@/components/project-card'
 import { SearchInput } from '@/components/search-input'
 import { ProgressBar } from '@/components/version-progress'
+import { CrashDialogHost } from '@/components/versions/crash-dialog'
 import { useViewer } from '@/hooks/use-account'
 import { useAutoDownloadUpdates } from '@/hooks/use-game-updates'
 import { usePackUpdates } from '@/hooks/use-updates'
-import { useAvailableVersions, useVersionProgress } from '@/hooks/use-versions'
+import {
+	useAvailableVersions,
+	useVersionProgress,
+	useVersions,
+} from '@/hooks/use-versions'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/versions'
@@ -63,9 +68,13 @@ function useUpdateCount() {
 function DownloadBox() {
 	const progress = useVersionProgress()
 	const available = useAvailableVersions(progress.length > 0)
+	const versions = useVersions()
 	const current = progress[0]
 	if (!current) return null
-	const entry = available.data?.find((item) => item.id === current.id)
+	const modded = current.id.startsWith('modded-')
+	const entry =
+		available.data?.find((item) => item.id === current.id) ??
+		versions.data?.versions.find((item) => item.id === current.id)
 	const percent =
 		current.stage === 'downloading' && current.total
 			? `${Math.round((current.received / current.total) * 100)}%`
@@ -73,7 +82,7 @@ function DownloadBox() {
 	return (
 		<Link
 			className="flex flex-col gap-1.5 rounded-lg border p-3 text-muted-foreground text-xs hover:border-input"
-			search={{ tab: 'more' }}
+			search={{ tab: modded ? 'installed' : 'more' }}
 			to="/versions"
 		>
 			<span className="flex justify-between">
@@ -90,7 +99,11 @@ function DownloadBox() {
 				</span>
 			</span>
 			<span className="font-medium text-foreground">
-				{entry ? versionLabel(entry) : 'A new version'}
+				{entry
+					? versionLabel(entry)
+					: modded
+						? 'A modded version'
+						: 'A new version'}
 			</span>
 			<ProgressBar className="h-1" progress={current} />
 		</Link>
@@ -100,7 +113,9 @@ function DownloadBox() {
 function Sidebar() {
 	const updates = useUpdateCount()
 	const path = useRouterState({ select: (state) => state.location.pathname })
-	const discover = path.startsWith('/browse') || path.startsWith('/servers')
+	const discover = ['/browse', '/servers', '/mods'].some((start) =>
+		path.startsWith(start),
+	)
 	return (
 		<aside className="flex w-[232px] shrink-0 flex-col gap-0.5 border-r bg-sidebar px-3 py-5">
 			<div className="px-2.5 pb-5">
@@ -159,7 +174,8 @@ function TopSearch() {
 	const location = useRouterState({ select: (state) => state.location })
 	const onList =
 		/^\/browse\/(addons|resource-packs)$/.test(location.pathname) ||
-		location.pathname === '/servers'
+		location.pathname === '/servers' ||
+		location.pathname === '/mods'
 	const q =
 		onList && typeof (location.search as { q?: unknown }).q === 'string'
 			? ((location.search as { q: string }).q ?? '')
@@ -167,9 +183,11 @@ function TopSearch() {
 	const label =
 		location.pathname === '/servers'
 			? 'Search servers'
-			: location.pathname === '/browse/resource-packs'
-				? 'Search resource packs'
-				: 'Search add-ons, packs and servers'
+			: location.pathname === '/mods'
+				? 'Search mods'
+				: location.pathname === '/browse/resource-packs'
+					? 'Search resource packs'
+					: 'Search add-ons, packs and servers'
 	return (
 		<div className="max-w-[520px] flex-[1_1_320px]">
 			<SearchInput
@@ -260,6 +278,7 @@ export function AppShell() {
 				</main>
 			</div>
 			<ContentDialogsHost />
+			<CrashDialogHost />
 		</FriendsPanelProvider>
 	)
 }

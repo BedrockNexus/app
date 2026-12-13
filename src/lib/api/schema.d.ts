@@ -869,6 +869,370 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/mod-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mod categories */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["Category"][];
+                        };
+                    };
+                };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mod-loaders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mod loaders mods are published for */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ModLoader"][];
+                        };
+                    };
+                };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search and browse published mods */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Page size, 1 to 48. Defaults to 24. */
+                    limit?: number;
+                    /** @description `pagination.nextCursor` from the previous page. Cursors are opaque. */
+                    cursor?: string;
+                    /** @description Search text. Results come by relevance and `sort` is ignored. */
+                    q?: string;
+                    /** @description Defaults to latest. */
+                    sort?: "latest" | "rating";
+                    /** @description Category slug. Results filtered this way, or by runsOn, are not paginated and stop at `limit`. Repeat to match any of several. */
+                    category?: string[];
+                    /** @description Where the mod runs: `client` (the game) or `server`. Repeat to match any of several. */
+                    runsOn?: ("client" | "server")[];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ModSummary"][];
+                            pagination: components["schemas"]["Pagination"];
+                        };
+                    };
+                };
+                400: components["responses"]["400"];
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mods/{reference}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A published mod */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred) or current `slug`. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ModDetail"];
+                        };
+                    };
+                };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mods/{reference}/releases/{version}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Issue a fresh download redirect
+         * @description Rechecks public availability and counts at most once per requester per release per day. A redirect is not proof of completed transfer. Responses are never cached. HEAD is rejected without counting.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The game (`client`) or `server` build. Defaults to the first file, the game build when there is one. */
+                    target?: "client" | "server";
+                };
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred) or current `slug`. */
+                    reference: string;
+                    /** @description A version string, or `latest` for the newest release. */
+                    version: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Temporary redirect to the release file */
+                307: {
+                    headers: {
+                        Location?: string;
+                        "Cache-Control"?: string;
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Download unavailable */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Download unavailable */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Download unavailable */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Rate limited; see Retry-After */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Download unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mods/{reference}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A mod's published releases, newest first (at most 50) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred) or current `slug`. */
+                    reference: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ModRelease"][];
+                        };
+                    };
+                };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mods/{reference}/releases/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One published release of a mod */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The `id` (preferred) or current `slug`. */
+                    reference: string;
+                    /** @description A version string, or `latest` for the newest release. */
+                    version: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Success */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["ModRelease"];
+                        };
+                    };
+                };
+                404: components["responses"]["404"];
+                429: components["responses"]["429"];
+                503: components["responses"]["503"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plugin-categories": {
         parameters: {
             query?: never;
@@ -1394,7 +1758,7 @@ export interface paths {
                             /** @description The `id` (preferred) or current `slug`. */
                             id: string;
                             /** @enum {string} */
-                            section: "addons" | "resource-packs" | "plugins";
+                            section: "addons" | "resource-packs" | "plugins" | "mods";
                             /** @description The installed version, if any. */
                             version?: string;
                         }[];
@@ -1784,9 +2148,11 @@ export interface components {
                 /** @description The publisher says this release can break worlds or packs made for an earlier one. */
                 breakingChanges: boolean;
                 dependencies: components["schemas"]["Dependency"][];
+                /** @description Mods only: the game and server builds. Download the one for where the mod runs. */
+                files?: components["schemas"]["ModFile"][];
             };
             /** @enum {string} */
-            section: "addons" | "resource-packs" | "plugins";
+            section: "addons" | "resource-packs" | "plugins" | "mods";
             slug: string | null;
             /** @description True if a version was sent and the newest release has a different one. */
             updateAvailable: boolean;
@@ -1834,7 +2200,7 @@ export interface components {
              * @description Set when the dependency is a BedrockNexus listing.
              * @enum {string|null}
              */
-            section: "addons" | "resource-packs" | "plugins" | null;
+            section: "addons" | "resource-packs" | "plugins" | "mods" | null;
             id: string | null;
             name: string | null;
             /** @description External link, for dependencies not on BedrockNexus. */
@@ -2010,6 +2376,121 @@ export interface components {
             updatedAt: string | null;
             /** @description Page on BedrockNexus. */
             url: string;
+        };
+        ModDetail: {
+            categories: components["schemas"]["CategorySummary"][];
+            iconUrl: string | null;
+            /** @description Stable public ID, such as `p_j465gg`. */
+            id: string;
+            latestVersion: string | null;
+            /** Format: date-time */
+            latestVersionAt: string | null;
+            license: string | null;
+            name: string;
+            owner: null | components["schemas"]["Owner"];
+            /** Format: date-time */
+            publishedAt: string | null;
+            slug: string;
+            stats: {
+                averageRating: number;
+                reviews: number;
+            };
+            summary: string;
+            /** Format: date-time */
+            updatedAt: string | null;
+            /** @description Page on BedrockNexus. */
+            url: string;
+            loader: {
+                name: string;
+                slug: string;
+                websiteUrl: string | null;
+            };
+            /** @description Where the newest version runs: `client` (the game) and/or `server` (Bedrock Dedicated Server). Each is its own build. */
+            runsOn: ("client" | "server")[];
+            /** @description Markdown. */
+            description: string;
+            licenseCustom: string | null;
+            links: {
+                discord: string | null;
+                donation: string | null;
+                issues: string | null;
+                website: string | null;
+                wiki: string | null;
+            };
+            repository: {
+                defaultBranch: string;
+                fullName: string;
+                url: string;
+            };
+        };
+        ModFile: {
+            downloadUrl: string;
+            fileName: string;
+            fileSize: number;
+            sha256: string;
+            /** @enum {string} */
+            target: "client" | "server";
+        };
+        ModLoader: {
+            description: string;
+            modCount: number;
+            name: string;
+            repositoryUrl: string | null;
+            slug: string;
+            targets: ("client" | "server")[];
+            websiteUrl: string;
+        };
+        ModRelease: {
+            /** @description Markdown. */
+            changelog: string;
+            /** @description BedrockNexus download route, which redirects to the file. Null if the release has no file. Do not store the redirect target. */
+            downloadUrl: string | null;
+            fileName: string | null;
+            fileSize: number | null;
+            gameVersions: string[];
+            /** Format: date-time */
+            publishedAt: string | null;
+            /** @description SHA-256 of the file. Verify downloads against it. Null only for add-ons and resource packs released before checksums were recorded. */
+            sha256: string | null;
+            version: string;
+            buildLogsUrl: string | null;
+            commitSha: string | null;
+            /** @description The game (`client`) and server builds. The top-level file is the first of them. */
+            files: components["schemas"]["ModFile"][];
+            githubReleaseUrl: string | null;
+            /** @description Built by the unmodified managed workflow. */
+            verifiedBuild: boolean;
+        };
+        ModSummary: {
+            categories: components["schemas"]["CategorySummary"][];
+            iconUrl: string | null;
+            /** @description Stable public ID, such as `p_j465gg`. */
+            id: string;
+            latestVersion: string | null;
+            /** Format: date-time */
+            latestVersionAt: string | null;
+            license: string | null;
+            name: string;
+            owner: null | components["schemas"]["Owner"];
+            /** Format: date-time */
+            publishedAt: string | null;
+            slug: string;
+            stats: {
+                averageRating: number;
+                reviews: number;
+            };
+            summary: string;
+            /** Format: date-time */
+            updatedAt: string | null;
+            /** @description Page on BedrockNexus. */
+            url: string;
+            loader: {
+                name: string;
+                slug: string;
+                websiteUrl: string | null;
+            };
+            /** @description Where the newest version runs: `client` (the game) and/or `server` (Bedrock Dedicated Server). Each is its own build. */
+            runsOn: ("client" | "server")[];
         };
         ResourcePackDetail: {
             bannerUrl: string | null;

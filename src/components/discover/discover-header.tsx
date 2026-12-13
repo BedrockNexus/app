@@ -8,12 +8,13 @@ import { gameVersionsQuery } from '@/lib/api/queries'
 import { cn } from '@/lib/utils'
 import { catalogVersion, versionLabel } from '@/lib/versions'
 
-export type DiscoverTab = 'addons' | 'resource-packs' | 'servers'
+export type DiscoverTab = 'addons' | 'resource-packs' | 'mods' | 'servers'
 
 const INTROS: Record<DiscoverTab, string> = {
 	addons: 'Add-ons that change how the game plays, ready for the version you play.',
 	'resource-packs':
 		'Textures, sounds and interfaces from independent creators.',
+	mods: 'LeviLamina mods that change the game itself. They run in a modded version, apart from your worlds.',
 	servers: 'Live servers, and the ones your friends are on right now.',
 }
 
@@ -43,6 +44,13 @@ function Tabs({ tab }: { tab: DiscoverTab }) {
 				to="/browse/$section"
 			>
 				Resource packs
+			</Link>
+			<Link
+				aria-current={tab === 'mods' ? 'page' : undefined}
+				className={active('mods')}
+				to="/mods"
+			>
+				Mods
 			</Link>
 			<Link
 				aria-current={tab === 'servers' ? 'page' : undefined}
@@ -81,13 +89,13 @@ export function Chip({
 	)
 }
 
-/** Discover's title, tabs and filters, shared by the three lists. */
+/** Discover's title, tabs and filters, shared by its lists. */
 export function DiscoverHeader<Sort extends string>({
 	tab,
 	categories,
 	category,
 	onCategory,
-	gameVersion,
+	gameVersion = null,
 	onGameVersion,
 	sort,
 	sorts,
@@ -97,8 +105,9 @@ export function DiscoverHeader<Sort extends string>({
 	categories: { slug: string; name: string }[]
 	category: string | null
 	onCategory: (slug: string | null) => void
-	gameVersion: string | null
-	onGameVersion: (version: string | null) => void
+	gameVersion?: string | null
+	/** Leave out where the list can't be filtered by version. */
+	onGameVersion?: (version: string | null) => void
 	sort: Sort
 	sorts: { value: Sort; label: string }[]
 	onSort: (sort: Sort) => void
@@ -155,7 +164,7 @@ export function DiscoverHeader<Sort extends string>({
 						}))}
 						value={
 							categories
-								.slice(8)
+								.slice(6)
 								.some((item) => item.slug === category)
 								? category
 								: null
@@ -163,7 +172,7 @@ export function DiscoverHeader<Sort extends string>({
 					/>
 				) : null}
 				<span className="flex-1" />
-				{selected && works ? (
+				{selected && works && onGameVersion ? (
 					<button
 						aria-pressed={filtering}
 						className={cn(

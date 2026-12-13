@@ -33,6 +33,14 @@ export interface VersionInfo {
 	size: number
 	installedAt: string | null
 	lastPlayedAt: string | null
+	/** Set for modded versions: Minecraft with LeviLamina in it. */
+	modded: {
+		name: string
+		loaderVersion: string
+		mods: number
+		/** The mod loader was taken out of the game's files. */
+		needsRepair: boolean
+	} | null
 }
 
 export interface EditionInfo {
@@ -47,7 +55,8 @@ export interface VersionsOverview {
 	versions: VersionInfo[]
 	defaultId: string | null
 	versionsDir: string
-	running: { edition: Edition; version: string } | null
+	/** `id` is set when the app started it. */
+	running: { edition: Edition; version: string; id: string | null } | null
 	/** Game updates download in the background, ready to install. */
 	autoDownload: boolean
 }
@@ -72,16 +81,20 @@ export const EDITION_LABELS: Record<Edition, string> = {
 	preview: 'Preview',
 }
 
-/** "Release 1.21.120", or "Release 1.21.120 · Modded" for a setup. */
+/** "Release 1.21.120", "Release 1.21.120 · Creative" for a setup, or the
+ * name of a modded version. */
 export const versionLabel = (version: {
 	edition: Edition
 	version: string
 	setupName?: string | null
+	modded?: { name: string } | null
 }) =>
+	version.modded?.name ??
 	`${EDITION_LABELS[version.edition]} ${version.version}${version.setupName ? ` · ${version.setupName}` : ''}`
 
 /** A version's own row, not one of its extra setups. */
-export const isMainSetup = (version: VersionInfo) => version.setupId === null
+export const isMainSetup = (version: VersionInfo) =>
+	version.setupId === null && version.modded === null
 
 const EMPTY: VersionsOverview = {
 	editions: [],
@@ -116,8 +129,9 @@ export function cancelVersionInstall(id: string) {
 	return invoke<void>('version_install_cancel', { id })
 }
 
-export function launchVersion(id: string) {
-	return invoke<void>('version_launch', { id })
+/** `safeMode` starts a modded version with its mods off, once. */
+export function launchVersion(id: string, safeMode = false) {
+	return invoke<void>('version_launch', { id, safeMode })
 }
 
 export function joinInVersion(

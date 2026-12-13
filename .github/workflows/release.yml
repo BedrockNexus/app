@@ -71,6 +71,14 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # The GPL folder loader for modded versions, built from LiteLDev's source.
+      # A release without it couldn't create modded versions, so it must exist.
+      - name: Build the folder loader
+        shell: powershell
+        run: |
+          ./scripts/build-loader.ps1
+          if (-not (Test-Path src-tauri/resources/loader/LeviLauncher.dll)) { exit 1 }
+
       - name: Lint and typecheck
         run: |
           bun run lint

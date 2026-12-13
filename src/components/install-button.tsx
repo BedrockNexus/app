@@ -15,7 +15,11 @@ type InstallableRelease = Pick<
 	'version' | 'downloadUrl' | 'sha256'
 >
 
-function progressLabel(stage: string, received: number, total: number | null) {
+export function progressLabel(
+	stage: string,
+	received: number,
+	total: number | null,
+) {
 	if (stage === 'downloading') {
 		return total
 			? `Downloading ${Math.round((received / total) * 100)}%`

@@ -135,6 +135,11 @@ pub fn refresh(app: &AppHandle) {
     state.wake.notify_one();
 }
 
+/// Looks at the game again now, e.g. because it just closed.
+pub fn wake(app: &AppHandle) {
+    app.state::<PresenceState>().wake.notify_one();
+}
+
 pub async fn run(app: AppHandle) {
     let state = app.state::<PresenceState>();
     loop {

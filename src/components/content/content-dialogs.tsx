@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { CreateModdedDialog } from '@/components/versions/modded-dialogs'
 import { installedQueryKey } from '@/hooks/use-install'
 import { useInstalledPacks } from '@/hooks/use-installed'
 import {
@@ -37,6 +38,7 @@ import {
 	useVersions,
 	versionsQueryKey,
 } from '@/hooks/use-versions'
+import { installModFile, isModded, isModFile } from '@/lib/modded'
 import {
 	fileKind,
 	fileName,
@@ -287,6 +289,7 @@ const KIND_TEXT = {
 	pack: 'Add-on or resource pack',
 	world: 'World',
 	template: 'World template',
+	mod: 'LeviLamina mod',
 } as const
 
 function AddFromFileDialog({
@@ -302,13 +305,33 @@ function AddFromFileDialog({
 	const versions = useVersions()
 	const selected = useSelectedVersion()
 	const list = versions.data?.versions ?? []
-	const [target, setTarget] = useState<string | null>(
+	const [picked, setPicked] = useState<string | null>(
 		defaultVersionId ?? selected?.id ?? null,
 	)
 	const [busy, setBusy] = useState(false)
-	const files = paths.map((path) => ({ path, kind: fileKind(path) }))
+	// A .zip can be a pack or a mod, and mods only run in modded versions.
+	const mods = useQuery({
+		queryKey: ['mod-files', paths],
+		queryFn: async () => {
+			const zips = paths.filter((path) => /\.zip$/i.test(path))
+			const are = await Promise.all(zips.map(isModFile))
+			return zips.filter((_, index) => are[index])
+		},
+		enabled: isTauri(),
+		staleTime: 0,
+	})
+	const files = paths.map((path) => ({
+		path,
+		kind: mods.data?.includes(path) ? ('mod' as const) : fileKind(path),
+	}))
+	const hasMods = files.some((file) => file.kind === 'mod')
+	const choices = hasMods ? list.filter(isModded) : list
+	const target = choices.some((v) => v.id === picked)
+		? picked
+		: (choices[0]?.id ?? null)
+	const [creating, setCreating] = useState(false)
 	const usable = files.filter(
-		(file) => file.kind === 'pack' || (file.kind !== null && target),
+		(file) => (file.kind === 'pack' && !hasMods) || (file.kind && target),
 	)
 	const targetVersion = list.find((v) => v.id === target) ?? null
 
@@ -317,11 +340,15 @@ function AddFromFileDialog({
 		const packs: WorldPack[] = []
 		let worlds = 0
 		let templates = 0
+		let added = 0
 		for (const file of usable) {
 			try {
 				if (file.kind === 'world' && target) {
 					await importWorld(target, file.path)
 					worlds += 1
+				} else if (file.kind === 'mod' && target) {
+					await installModFile(target, file.path)
+					added += 1
 				} else if (file.kind === 'template' && target) {
 					await importTemplate(target, file.path)
 					templates += 1
@@ -339,11 +366,18 @@ function AddFromFileDialog({
 		queryClient.invalidateQueries({ queryKey: installedQueryKey })
 		queryClient.invalidateQueries({ queryKey: ['worlds'] })
 		queryClient.invalidateQueries({ queryKey: ['templates'] })
+		queryClient.invalidateQueries({ queryKey: ['mods', 'installed'] })
 		queryClient.invalidateQueries({ queryKey: versionsQueryKey })
 		const where = targetVersion ? versionLabel(targetVersion) : 'Minecraft'
 		if (worlds) {
 			toast.success(
 				`Added ${worlds === 1 ? 'a world' : `${worlds} worlds`} to ${where}`,
+			)
+		}
+		if (added) {
+			toast.success(
+				`Added ${added === 1 ? 'a mod' : `${added} mods`} to ${where}`,
+				{ description: 'Mods load the next time you play it.' },
 			)
 		}
 		if (templates) {
@@ -381,6 +415,9 @@ function AddFromFileDialog({
 						Packs are checked the same way as downloads from
 						BedrockNexus. Worlds are added as new worlds and
 						templates as new world templates; nothing is replaced.
+						{hasMods
+							? ' Mods are programs, so only add ones you trust.'
+							: ''}
 					</DialogDescription>
 				</DialogHeader>
 				<div className="flex flex-col gap-4">
@@ -409,14 +446,25 @@ function AddFromFileDialog({
 							</li>
 						))}
 					</ul>
-					{list.length ? (
+					{choices.length ? (
 						<div className="flex flex-col gap-2">
 							<span className="font-medium text-sm">Add to</span>
 							<TargetSelect
-								onChange={setTarget}
+								onChange={setPicked}
 								value={target}
-								versions={list}
+								versions={choices}
 							/>
+						</div>
+					) : hasMods ? (
+						<div className="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-3">
+							<p className="min-w-52 flex-1 text-sm">
+								Mods run in a modded version, a separate copy of
+								Minecraft. Create one first, then add this file
+								to it.
+							</p>
+							<Button onClick={() => setCreating(true)} size="sm">
+								Create a modded version
+							</Button>
 						</div>
 					) : null}
 				</div>
@@ -424,7 +472,14 @@ function AddFromFileDialog({
 					<Button disabled={busy} onClick={onClose} variant="outline">
 						Cancel
 					</Button>
-					<Button disabled={busy || !usable.length} onClick={add}>
+					<Button
+						disabled={
+							busy ||
+							!usable.length ||
+							(isTauri() && mods.isPending)
+						}
+						onClick={add}
+					>
 						{busy
 							? 'Adding…'
 							: usable.length === files.length
@@ -432,6 +487,9 @@ function AddFromFileDialog({
 								: `Add ${usable.length} of ${files.length}`}
 					</Button>
 				</DialogFooter>
+				{creating ? (
+					<CreateModdedDialog onOpenChange={setCreating} />
+				) : null}
 			</DialogContent>
 		</Dialog>
 	)

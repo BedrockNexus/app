@@ -7,10 +7,12 @@ import {
 } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout/app-shell'
 import type { ContentSection, ContentSort } from '@/lib/api/client'
-import type { ServerSort } from '@/lib/api/queries'
+import type { ModSort, ServerSort } from '@/lib/api/queries'
 import { BrowsePage } from '@/pages/browse'
 import { HomePage } from '@/pages/home'
 import { LibraryPage } from '@/pages/library'
+import { ModPage } from '@/pages/mod'
+import { ModsPage } from '@/pages/mods'
 import { ProjectPage } from '@/pages/project'
 import { ServerPage } from '@/pages/server'
 import { ServersPage } from '@/pages/servers'
@@ -27,6 +29,8 @@ const CONTENT_SORTS: ContentSort[] = [
 	'rating',
 ]
 const SERVER_SORTS: ServerSort[] = ['players', 'trending', 'rating', 'newest']
+
+const MOD_SORTS: ModSort[] = ['latest', 'rating']
 
 export type ProjectTab = 'description' | 'gallery' | 'versions' | 'reviews'
 const PROJECT_TABS: ProjectTab[] = [
@@ -127,6 +131,35 @@ export const serverRoute = createRoute({
 	component: ServerPage,
 })
 
+export const modsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/mods',
+	validateSearch: (
+		search: {
+			q?: unknown
+			sort?: unknown
+			category?: unknown
+		} & SearchSchemaInput,
+	) => ({
+		q: typeof search.q === 'string' ? search.q : '',
+		sort: oneOf(search.sort, MOD_SORTS, 'latest'),
+		category: stringList(search.category),
+	}),
+	component: ModsPage,
+})
+
+export type ModPageTab = 'description' | 'versions'
+const MOD_TABS: ModPageTab[] = ['description', 'versions']
+
+export const modRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/mods/$id',
+	validateSearch: (search: { tab?: unknown } & SearchSchemaInput) => ({
+		tab: oneOf(search.tab, MOD_TABS, 'description'),
+	}),
+	component: ModPage,
+})
+
 // The old Installed page is the Library's first tab now.
 const installedRoute = createRoute({
 	getParentRoute: () => rootRoute,
@@ -160,10 +193,17 @@ export const versionsRoute = createRoute({
 	component: VersionsPage,
 })
 
-export type SetupTab = 'content' | 'worlds' | 'screenshots' | 'logs'
-const SETUP_TABS: SetupTab[] = ['content', 'worlds', 'screenshots', 'logs']
+export type SetupTab = 'content' | 'mods' | 'worlds' | 'screenshots' | 'logs'
+const SETUP_TABS: SetupTab[] = [
+	'content',
+	'mods',
+	'worlds',
+	'screenshots',
+	'logs',
+]
 
-/** One version's setup: Main (the version id) or `version:setup`. */
+/** One version's setup: Main (the version id), `version:setup`, or a
+ * modded version. */
 export const setupRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: '/versions/$id',
@@ -194,6 +234,8 @@ const routeTree = rootRoute.addChildren([
 	projectRoute,
 	serversRoute,
 	serverRoute,
+	modsRoute,
+	modRoute,
 	installedRoute,
 	libraryRoute,
 	versionsRoute,

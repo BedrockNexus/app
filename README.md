@@ -18,6 +18,11 @@ the public catalog API at `https://api.bedrocknexus.com/v1`.
 - **Installed** lists every pack in `com.mojang`, matches packs you added
   yourself to their BedrockNexus listing (`POST /v1/packs/lookup`), and offers
   updates for packs the app installed (`POST /v1/updates`).
+- **Versions**: install any release or preview, each with its own worlds and
+  packs, and keep more than one setup per version.
+- **Modded versions**: separate copies of the game that run
+  [LeviLamina](https://github.com/LiteLDev/LeviLamina) mods, with their own
+  worlds. LeviLamina and mods are downloaded from their makers.
 - **Servers** can be added to Minecraft's server list with one click.
 - **Library**: sign in to see what you saved on BedrockNexus, install it in one
   click (or all at once), and save or remove items from project pages.
@@ -44,6 +49,11 @@ compile time:
 VITE_API_URL=http://127.0.0.1:3001 BEDROCKNEXUS_API_URL=http://127.0.0.1:3001 VITE_SITE_URL=http://localhost:3000 BEDROCKNEXUS_SITE_URL=http://localhost:3000 bun tauri dev
 ```
 
+Modded versions need the folder loader, a small DLL built from LiteLDev's
+source at a pinned commit (GPL-3.0, see `src-tauri/resources/loader`). It isn't
+checked in; build it once with `./scripts/build-loader.ps1` in PowerShell. The
+release workflow does the same.
+
 Other commands:
 
 | Command | What it does |
@@ -66,6 +76,10 @@ src-tauri/src/
   packs.rs           Reads manifests, lists installed packs
   install.rs         Download, checksum, safe unpacking, placing packs
   records.rs         Which packs the app installed, and from which listing
+  versions/          Game versions, setups, worlds, modded versions, crashes
+  modded/            LeviLamina: releases, patching the game, mods
+scripts/
+  build-loader.ps1   Builds the folder loader for modded versions
 ```
 
 ## Signing in

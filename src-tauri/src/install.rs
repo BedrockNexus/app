@@ -76,6 +76,11 @@ fn emit(app: &AppHandle, id: &str, stage: &str, received: u64, total: Option<u64
     );
 }
 
+/// Takes a finished or failed install off the screen.
+pub fn finished(app: &AppHandle, id: &str) {
+    emit(app, id, "done", 0, None);
+}
+
 /// A pack file picked on this PC: a real file, of a pack type, not huge.
 pub fn check_local(path: &Path) -> Result<()> {
     let name = path

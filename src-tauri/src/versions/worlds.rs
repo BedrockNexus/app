@@ -601,14 +601,69 @@ pub fn logs(set_root: &Path) -> Vec<LogFile> {
     logs
 }
 
+/// The mod loader's own logs and crash reports in a modded version, newest
+/// first. Their names start with `mods/`, so they can't be mixed up with
+/// the content logs.
+pub fn mod_logs(folder: &Path) -> Vec<LogFile> {
+    let mut logs = Vec::new();
+    let mut dirs = vec![(folder.join("logs"), MOD_LOGS.to_string())];
+    while let Some((dir, prefix)) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                if dirs.len() < 20 {
+                    dirs.push((path, format!("{name}/")));
+                }
+            } else if is_text_log(&name) {
+                logs.push(LogFile {
+                    size: meta.len(),
+                    modified: modified(&path),
+                    path: super::system::plain(&path),
+                    name,
+                });
+            }
+        }
+    }
+    logs.sort_by(|a, b| b.modified.cmp(&a.modified).then(b.name.cmp(&a.name)));
+    logs.truncate(50);
+    logs
+}
+
+const MOD_LOGS: &str = "mods/";
+
+fn is_text_log(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.ends_with(".log") || name.ends_with(".txt")
+}
+
+/// The end of a log from `mod_logs`.
+pub fn read_mod_log(folder: &Path, name: &str) -> Result<LogText> {
+    let not_a_log = || Error::Other("That isn't a log.".into());
+    let name = name.strip_prefix(MOD_LOGS).ok_or_else(not_a_log)?;
+    if !is_text_log(name) {
+        return Err(not_a_log());
+    }
+    let mut path = folder.join("logs");
+    for part in name.split('/') {
+        path.push(plain_name(part)?);
+    }
+    log_tail(&path)
+}
+
 /// The end of a content log.
 pub fn read_log(set_root: &Path, name: &str) -> Result<LogText> {
-    use std::io::{Read, Seek, SeekFrom};
     let name = plain_name(name)?;
     if !name.starts_with("ContentLog") || !name.ends_with(".txt") {
         return Err(Error::Other("That isn't a content log.".into()));
     }
-    let mut file = std::fs::File::open(set_root.join("logs").join(name))?;
+    log_tail(&set_root.join("logs").join(name))
+}
+
+fn log_tail(path: &Path) -> Result<LogText> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
     let size = file.metadata()?.len();
     let truncated = size > LOG_TAIL;
     if truncated {
@@ -827,6 +882,19 @@ mod tests {
             "line one\nline two\n"
         );
         assert!(read_log(&root, "other.txt").is_err());
+
+        std::fs::create_dir_all(root.join("logs/crash")).unwrap();
+        std::fs::write(root.join("logs/latest.log"), "Loading mods").unwrap();
+        std::fs::write(root.join("logs/crash/trace.log"), "stack").unwrap();
+        let names: Vec<_> = mod_logs(&root).into_iter().map(|log| log.name).collect();
+        assert!(names.contains(&"mods/latest.log".to_string()));
+        assert!(names.contains(&"mods/crash/trace.log".to_string()));
+        assert_eq!(
+            read_mod_log(&root, "mods/crash/trace.log").unwrap().text,
+            "stack"
+        );
+        assert!(read_mod_log(&root, "mods/../logs/latest.log").is_err());
+        assert!(read_mod_log(&root, "latest.log").is_err());
         assert!(read_log(&root, "../ContentLog_1.txt").is_err());
     }
 }

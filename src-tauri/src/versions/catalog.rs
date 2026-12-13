@@ -139,10 +139,11 @@ pub fn trusted_url(url: &str) -> bool {
         && parsed.path().to_ascii_lowercase().ends_with(".msixvc")
 }
 
+/// Every build in the list, newest first, hotfixes included.
 fn parse(body: &str) -> Result<Vec<AvailableVersion>> {
     let lists: BTreeMap<String, BTreeMap<String, Vec<String>>> = serde_json::from_str(body)
         .map_err(|error| Error::Other(format!("The version list is unreadable: {error}")))?;
-    let mut found: BTreeMap<(Edition, String), (PackageVersion, Vec<String>)> = BTreeMap::new();
+    let mut found = Vec::new();
     for (edition, entries) in lists {
         let edition = match edition.as_str() {
             "release" => Edition::Release,
@@ -157,34 +158,32 @@ fn parse(body: &str) -> Result<Vec<AvailableVersion>> {
             if urls.is_empty() {
                 continue;
             }
-            // Release hotfixes share a name (1.26.65.1, 1.26.65.2); keep the newest.
-            let display = version.display(edition);
-            let keep = found
-                .get(&(edition, display.clone()))
-                .is_none_or(|(existing, _)| *existing < version);
-            if keep {
-                found.insert((edition, display), (version, urls));
-            }
+            found.push((
+                version,
+                AvailableVersion {
+                    id: version.id(edition),
+                    edition,
+                    version: version.display(edition),
+                    package_version: version.to_string(),
+                    urls,
+                },
+            ));
         }
     }
-    let mut versions: Vec<AvailableVersion> = found
-        .into_iter()
-        .map(|((edition, display), (version, urls))| AvailableVersion {
-            id: version.id(edition),
-            edition,
-            version: display,
-            package_version: version.to_string(),
-            urls,
-        })
-        .collect();
-    versions.sort_by(|a, b| {
-        let version = |v: &AvailableVersion| PackageVersion::parse(&v.package_version);
-        version(b).cmp(&version(a))
-    });
-    Ok(versions)
+    found.sort_by_key(|(version, _)| std::cmp::Reverse(*version));
+    Ok(found.into_iter().map(|(_, entry)| entry).collect())
 }
 
-pub async fn list(cache: &CatalogCache, refresh: bool) -> Result<Vec<AvailableVersion>> {
+/// Release hotfixes share a name (1.26.65.1, 1.26.65.2); the newest stays.
+fn fold_hotfixes(all: &[AvailableVersion]) -> Vec<AvailableVersion> {
+    let mut seen = std::collections::HashSet::new();
+    all.iter()
+        .filter(|entry| seen.insert((entry.edition, entry.version.clone())))
+        .cloned()
+        .collect()
+}
+
+async fn all(cache: &CatalogCache, refresh: bool) -> Result<Vec<AvailableVersion>> {
     if !refresh
         && let Some((at, versions)) = cache.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
         && at.elapsed() < CACHE_FOR
@@ -202,6 +201,26 @@ pub async fn list(cache: &CatalogCache, refresh: bool) -> Result<Vec<AvailableVe
     let versions = parse(&body)?;
     *cache.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), versions.clone()));
     Ok(versions)
+}
+
+/// The versions to choose from: one build per version players know.
+pub async fn list(cache: &CatalogCache, refresh: bool) -> Result<Vec<AvailableVersion>> {
+    Ok(fold_hotfixes(&all(cache, refresh).await?))
+}
+
+/// One exact release build, even one a later hotfix replaced: a mod loader
+/// only runs on the build it was made for.
+pub async fn exact(cache: &CatalogCache, build: PackageVersion) -> Result<AvailableVersion> {
+    let id = build.id(Edition::Release);
+    all(cache, false)
+        .await?
+        .into_iter()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| {
+            Error::Other(format!(
+                "Microsoft's build {build} isn't in the version list, so it can't be downloaded."
+            ))
+        })
 }
 
 #[cfg(test)]
@@ -242,7 +261,9 @@ mod tests {
     #[test]
     fn keeps_newest_hotfix_and_sorts() {
         let body = r#"{"release":{"1.26.65.1":["http://assets1.xboxlive.com/a.msixvc"],"1.26.65.2":["http://assets2.xboxlive.com/b.msixvc"],"1.26.60.1":["http://assets1.xboxlive.com/c.msixvc"],"1.26.50.1":[]},"preview":{"1.26.70.24":["http://assets1.xboxlive.com/d.msixvc"]}}"#;
-        let versions = parse(body).unwrap();
+        let all = parse(body).unwrap();
+        assert!(all.iter().any(|v| v.id == "release-1.26.6501.0"));
+        let versions = fold_hotfixes(&all);
         let ids: Vec<_> = versions.iter().map(|v| v.id.as_str()).collect();
         assert_eq!(
             ids,

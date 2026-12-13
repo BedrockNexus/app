@@ -2,6 +2,7 @@ mod account;
 mod error;
 mod install;
 mod minecraft;
+mod modded;
 mod packs;
 mod presence;
 mod records;
@@ -405,8 +406,8 @@ fn version_install_cancel(app: AppHandle, id: String) {
 }
 
 #[tauri::command]
-async fn version_launch(app: AppHandle, id: String) -> Result<()> {
-    versions::launch(&app, &id, None).await?;
+async fn version_launch(app: AppHandle, id: String, safe_mode: Option<bool>) -> Result<()> {
+    versions::launch(&app, &id, None, safe_mode.unwrap_or(false)).await?;
     presence::refresh(&app);
     Ok(())
 }
@@ -421,7 +422,7 @@ async fn version_join(
     port: u16,
 ) -> Result<()> {
     let link = presence::checked_link(&server_id, &host, port)?;
-    versions::launch(&app, &id, Some(link)).await?;
+    versions::launch(&app, &id, Some(link), false).await?;
     presence::remember_join(&app, &server_id);
     Ok(())
 }
@@ -592,6 +593,106 @@ async fn setup_log_read(
     blocking(move || versions::read_log(&app, &id, &name)).await
 }
 
+// --- Modded versions ----------------------------------------------------------
+
+#[tauri::command]
+async fn modded_loaders(
+    app: AppHandle,
+    refresh: Option<bool>,
+) -> Result<Vec<modded::levi::LoaderRelease>> {
+    versions::modded::loaders(&app, refresh.unwrap_or(false)).await
+}
+
+#[tauri::command]
+async fn modded_create(
+    app: AppHandle,
+    name: String,
+    loader_version: String,
+    copy_from: Option<String>,
+) -> Result<String> {
+    versions::modded::create(&app, &name, &loader_version, copy_from.as_deref()).await
+}
+
+#[tauri::command]
+fn modded_rename(app: AppHandle, id: String, name: String) -> Result<()> {
+    versions::modded::rename(&app, &id, &name)
+}
+
+#[tauri::command]
+async fn modded_delete(app: AppHandle, id: String, backup: bool) -> Result<Option<String>> {
+    blocking(move || versions::modded::delete(&app, &id, backup)).await
+}
+
+#[tauri::command]
+async fn modded_repair(app: AppHandle, id: String) -> Result<()> {
+    versions::modded::repair(&app, &id).await
+}
+
+#[tauri::command]
+async fn modded_update(
+    app: AppHandle,
+    id: String,
+    loader_version: String,
+    mods: Vec<InstallRequest>,
+) -> Result<()> {
+    versions::modded::update(&app, &id, &loader_version, mods).await
+}
+
+#[tauri::command]
+async fn mods_list(app: AppHandle, id: String) -> Result<Vec<modded::mods::Mod>> {
+    blocking(move || versions::modded::list_mods(&app, &id)).await
+}
+
+#[tauri::command]
+async fn mod_install(app: AppHandle, id: String, request: InstallRequest) -> Result<String> {
+    versions::modded::install_mod(&app, &id, request).await
+}
+
+#[tauri::command]
+async fn mod_install_file(app: AppHandle, id: String, path: PathBuf) -> Result<String> {
+    blocking(move || versions::modded::install_mod_file(&app, &id, &path)).await
+}
+
+/// Whether a .zip from this PC is a mod, not a pack.
+#[tauri::command]
+async fn mod_is_file(path: PathBuf) -> Result<bool> {
+    blocking(move || Ok(modded::mods::is_mod(&path))).await
+}
+
+#[tauri::command]
+fn mod_set_enabled(app: AppHandle, id: String, folder: String, on: bool) -> Result<()> {
+    versions::modded::set_mod_enabled(&app, &id, &folder, on)
+}
+
+#[tauri::command]
+async fn mod_remove(app: AppHandle, id: String, folder: String) -> Result<()> {
+    blocking(move || versions::modded::remove_mod(&app, &id, &folder)).await
+}
+
+#[tauri::command]
+fn mod_config_read(app: AppHandle, id: String, folder: String, file: String) -> Result<String> {
+    versions::modded::read_mod_config(&app, &id, &folder, &file)
+}
+
+#[tauri::command]
+fn mod_config_write(
+    app: AppHandle,
+    id: String,
+    folder: String,
+    file: String,
+    text: String,
+) -> Result<()> {
+    versions::modded::write_mod_config(&app, &id, &folder, &file, &text)
+}
+
+#[tauri::command]
+fn mod_open_folder(app: AppHandle, id: String, folder: String) -> Result<()> {
+    let path = versions::modded::mod_folder(&app, &id, &folder)?;
+    app.opener()
+        .open_path(versions::system::plain(&path), None::<&str>)
+        .map_err(|error| Error::Other(error.to_string()))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -662,6 +763,21 @@ pub fn run() {
             setup_screenshot,
             setup_logs,
             setup_log_read,
+            modded_loaders,
+            modded_create,
+            modded_rename,
+            modded_delete,
+            modded_repair,
+            modded_update,
+            mods_list,
+            mod_install,
+            mod_install_file,
+            mod_is_file,
+            mod_set_enabled,
+            mod_remove,
+            mod_config_read,
+            mod_config_write,
+            mod_open_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while building BedrockNexus")

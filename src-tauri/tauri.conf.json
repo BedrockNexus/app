@@ -48,6 +48,9 @@
 		"homepage": "https://bedrocknexus.com",
 		"category": "Game",
 		"shortDescription": "Browse, install and update Minecraft Bedrock add-ons",
+		"resources": {
+			"resources/loader/*": "loader/"
+		},
 		"icon": [
 			"icons/32x32.png",
 			"icons/128x128.png",

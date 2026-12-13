@@ -41,6 +41,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { ProgressBar } from '@/components/version-progress'
+import { ModdedSection } from '@/components/versions/modded-card'
 import {
 	AddSetupDialog,
 	DeleteSetupDialog,
@@ -57,6 +58,7 @@ import {
 	useVersions,
 } from '@/hooks/use-versions'
 import { formatBytes, formatRelative } from '@/lib/format'
+import { isModded } from '@/lib/modded'
 import { isTauri } from '@/lib/native'
 import { openExternal } from '@/lib/open'
 import { cn } from '@/lib/utils'
@@ -963,7 +965,8 @@ export function VersionsPage() {
 	const data = overview.data
 	const rows = data?.versions ?? []
 	const installed = rows.filter(isMainSetup)
-	const total = installed.reduce((sum, v) => sum + v.size, 0)
+	const folders = [...installed, ...rows.filter(isModded)]
+	const total = folders.reduce((sum, v) => sum + v.size, 0)
 	const latestRelease = available.data?.find((v) => v.edition === 'release')
 
 	const tabClass = (on: boolean) =>
@@ -1017,7 +1020,7 @@ export function VersionsPage() {
 						role="tab"
 						type="button"
 					>
-						Installed · {installed.length}
+						Installed · {folders.length}
 					</button>
 					<button
 						aria-selected={tab === 'more'}
@@ -1073,6 +1076,7 @@ export function VersionsPage() {
 				) : (
 					<GetMore overview={data} />
 				)}
+				{data && tab === 'installed' ? <ModdedSection /> : null}
 			</div>
 
 			<aside className="flex max-w-[340px] flex-[1_1_280px] flex-col gap-4">
@@ -1100,13 +1104,16 @@ export function VersionsPage() {
 						</li>
 						<li>
 							Add another setup to keep a second set of worlds,
-							packs and options on the same version, like a modded
-							or creator one.
+							packs and options on the same version.
 						</li>
 						<li>
 							Versions installed here don’t get Microsoft Store
 							updates. The app offers each new version and moves
 							your worlds and setups over.
+						</li>
+						<li>
+							Mods run in a modded version: its own copy of the
+							game, with its own worlds.
 						</li>
 						<li>One version runs at a time.</li>
 					</ul>
@@ -1120,7 +1127,7 @@ export function VersionsPage() {
 					title="Storage"
 				>
 					<span className="flex h-2 overflow-hidden rounded-full bg-border">
-						{installed
+						{folders
 							.filter((v) => v.size > 0)
 							.map((v, index) => (
 								<span

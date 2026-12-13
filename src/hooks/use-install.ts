@@ -27,7 +27,7 @@ function subscribe(listener: () => void) {
 }
 
 let listening = false
-function ensureListening() {
+export function ensureInstallListening() {
 	if (listening || !isTauri()) {
 		return
 	}
@@ -42,8 +42,13 @@ function ensureListening() {
 	})
 }
 
+/** Forgets a download that failed, so its button works again. */
+export function clearInstallProgress(id: string) {
+	if (progress.delete(id)) emit()
+}
+
 export function useInstallProgress(id: string) {
-	useEffect(ensureListening, [])
+	useEffect(ensureInstallListening, [])
 	return useSyncExternalStore(subscribe, () => progress.get(id) ?? null)
 }
 
@@ -59,7 +64,7 @@ export function useInstall(versionId?: string | null) {
 			if (!isTauri()) {
 				throw new Error('Installing works in the desktop app.')
 			}
-			ensureListening()
+			ensureInstallListening()
 			return installRelease(request, target)
 		},
 		onSuccess: (result, request) => {
@@ -91,8 +96,7 @@ export function useInstall(versionId?: string | null) {
 			queryClient.invalidateQueries({ queryKey: installedQueryKey })
 		},
 		onError: (error, request) => {
-			progress.delete(request.id)
-			emit()
+			clearInstallProgress(request.id)
 			toast.error(`Could not install ${request.name}`, {
 				description: String(
 					error instanceof Error ? error.message : error,

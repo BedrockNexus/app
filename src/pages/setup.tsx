@@ -46,6 +46,16 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { ModdedMenuItems } from '@/components/versions/modded-card'
+import {
+	DeleteModdedDialog,
+	RenameModdedDialog,
+} from '@/components/versions/modded-dialogs'
+import {
+	LoaderNotice,
+	ModsTab,
+	RepairNotice,
+} from '@/components/versions/mods-tab'
 import {
 	AddSetupDialog,
 	DeleteSetupDialog,
@@ -61,6 +71,7 @@ import {
 	versionsQueryKey,
 } from '@/hooks/use-versions'
 import { formatBytes, formatRelative } from '@/lib/format'
+import { isModded, type ModdedVersionInfo } from '@/lib/modded'
 import { isTauri, revealPath } from '@/lib/native'
 import { cn } from '@/lib/utils'
 import {
@@ -573,6 +584,9 @@ function levelOf(line: string): Level {
 	const tag = line.slice(0, 80).toLowerCase()
 	if (tag.includes('[error]') || tag.includes('error]-')) return 'error'
 	if (tag.includes('[warning]') || tag.includes('warning]-')) return 'warning'
+	// LeviLamina: "[2026-12-12 20:06:46.402 WRN][Mod]".
+	if (/^\[[^\]]* (err|fat)\]/.test(tag)) return 'error'
+	if (/^\[[^\]]* wrn\]/.test(tag)) return 'warning'
 	return 'info'
 }
 
@@ -702,6 +716,9 @@ function LogViewer({
 	)
 }
 
+/** The mod loader's logs are listed as `mods/…`, next to content logs. */
+const isModLog = (name: string) => name.startsWith('mods/')
+
 function LogsTab({ setup, running }: { setup: VersionInfo; running: boolean }) {
 	const logs = useQuery({
 		queryKey: ['logs', setup.id],
@@ -716,7 +733,7 @@ function LogsTab({ setup, running }: { setup: VersionInfo; running: boolean }) {
 		return (
 			<Empty className="border">
 				<EmptyHeader>
-					<EmptyTitle>No content logs yet</EmptyTitle>
+					<EmptyTitle>No logs yet</EmptyTitle>
 					<EmptyDescription>
 						Content logs list add-on script and JSON errors. Turn
 						them on in Minecraft under Settings › Creator › Content
@@ -730,7 +747,7 @@ function LogsTab({ setup, running }: { setup: VersionInfo; running: boolean }) {
 	return (
 		<div className="flex flex-wrap items-start gap-4">
 			<nav
-				aria-label="Content logs"
+				aria-label="Logs"
 				className="flex max-h-[600px] w-60 shrink-0 flex-col gap-0.5 overflow-y-auto"
 			>
 				{list.map((log) => (
@@ -755,7 +772,18 @@ function LogsTab({ setup, running }: { setup: VersionInfo; running: boolean }) {
 								: log.name}
 						</span>
 						<span className="text-muted-foreground text-xs">
-							{formatBytes(log.size) ?? 'Empty'}
+							{[
+								setup.modded
+									? isModLog(log.name)
+										? log.name === 'mods/latest.log'
+											? 'LeviLamina'
+											: log.name.slice('mods/'.length)
+										: 'Content log'
+									: null,
+								formatBytes(log.size) ?? 'Empty',
+							]
+								.filter(Boolean)
+								.join(' · ')}
 						</span>
 					</button>
 				))}
@@ -763,7 +791,15 @@ function LogsTab({ setup, running }: { setup: VersionInfo; running: boolean }) {
 			{current ? (
 				<LogViewer
 					key={current.name}
-					live={running && current.name === list[0]?.name}
+					live={
+						running &&
+						current.name ===
+							list.find(
+								(log) =>
+									isModLog(log.name) ===
+									isModLog(current.name),
+							)?.name
+					}
 					log={current}
 					setup={setup}
 				/>
@@ -776,6 +812,7 @@ function LogsTab({ setup, running }: { setup: VersionInfo; running: boolean }) {
 
 const TABS: { id: SetupTab; label: string }[] = [
 	{ id: 'content', label: 'Content' },
+	{ id: 'mods', label: 'Mods' },
 	{ id: 'worlds', label: 'Worlds' },
 	{ id: 'screenshots', label: 'Screenshots' },
 	{ id: 'logs', label: 'Logs' },
@@ -979,6 +1016,118 @@ function SetupHeader({
 	)
 }
 
+/** The header of a modded version: no setups, and its own actions. */
+function ModdedHeader({ version }: { version: ModdedVersionInfo }) {
+	const navigate = useNavigate()
+	const play = usePlay()
+	const selected = useSelectedVersion()
+	const versions = useVersions()
+	const running = Boolean(versions.data?.running)
+	const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null)
+	const { name, loaderVersion, mods, needsRepair } = version.modded
+	return (
+		<header className="flex flex-col gap-4">
+			<nav
+				aria-label="Breadcrumb"
+				className="flex items-center gap-1.5 text-muted-foreground text-sm"
+			>
+				<Link
+					className="hover:text-foreground"
+					search={{ tab: 'installed' }}
+					to="/versions"
+				>
+					Versions
+				</Link>
+				<HugeiconsIcon className="size-3.5" icon={ArrowRight01Icon} />
+				<span>Modded</span>
+			</nav>
+			<div className="flex flex-wrap items-end gap-4">
+				<div className="flex min-w-80 flex-1 flex-col gap-1.5">
+					<span className="font-mono text-[12px] text-violet-300 tracking-[0.06em]">
+						MINECRAFT {version.version} · LEVILAMINA {loaderVersion}
+					</span>
+					<h1 className="font-bold font-display text-[34px] leading-none">
+						{name}
+					</h1>
+					<p className="text-muted-foreground">
+						{[
+							plural(mods, 'mod'),
+							plural(version.worlds, 'world'),
+							plural(version.packs, 'pack'),
+							version.lastPlayedAt
+								? `played ${formatRelative(version.lastPlayedAt)}`
+								: 'not played yet',
+						].join(' · ')}
+					</p>
+				</div>
+				<div className="flex items-center gap-2">
+					<Button
+						disabled={play.isPending || running || needsRepair}
+						onClick={() => play.mutate(version)}
+						size="lg"
+					>
+						<HugeiconsIcon icon={PlayIcon} />
+						{running ? 'Playing' : 'Play'}
+					</Button>
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={
+								<Button
+									aria-label={`More for ${name}`}
+									size="icon-lg"
+									variant="outline"
+								/>
+							}
+						>
+							<HugeiconsIcon icon={MoreHorizontalIcon} />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="w-64">
+							<DropdownMenuItem
+								disabled={selected?.id === version.id}
+								onClick={() => {
+									setSelectedVersion(version.id)
+									toast.success(
+										`${name} is picked next to Play`,
+									)
+								}}
+							>
+								{selected?.id === version.id
+									? 'Picked next to Play'
+									: 'Pick next to Play'}
+							</DropdownMenuItem>
+							<ModdedMenuItems
+								onDelete={() => setDialog('delete')}
+								onRename={() => setDialog('rename')}
+								version={version}
+							/>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</div>
+			</div>
+			<RepairNotice version={version} />
+			<LoaderNotice version={version} />
+			{dialog === 'rename' ? (
+				<RenameModdedDialog
+					onOpenChange={() => setDialog(null)}
+					version={version}
+				/>
+			) : null}
+			{dialog === 'delete' ? (
+				<DeleteModdedDialog
+					onDeleted={() =>
+						navigate({
+							to: '/versions',
+							search: { tab: 'installed' },
+						})
+					}
+					onOpenChange={() => setDialog(null)}
+					version={version}
+				/>
+			) : null}
+		</header>
+	)
+}
+
 export function SetupPage() {
 	const { id } = setupRoute.useParams()
 	const { tab } = setupRoute.useSearch()
@@ -1038,40 +1187,53 @@ export function SetupPage() {
 		)
 	}
 
+	const counts: Partial<Record<SetupTab, number>> = {
+		content: setup.packs,
+		mods: setup.modded?.mods,
+		worlds: setup.worlds,
+	}
 	return (
 		<div className="flex flex-col gap-5 px-8 pt-2 pb-10">
-			<SetupHeader main={main} rows={rows} setup={setup} />
+			{isModded(setup) ? (
+				<ModdedHeader version={setup} />
+			) : (
+				<SetupHeader main={main} rows={rows} setup={setup} />
+			)}
 			<div
 				aria-label={versionLabel(setup)}
 				className="flex items-center gap-1 border-b"
 				role="tablist"
 			>
-				{TABS.map((item) => (
-					<button
-						aria-selected={tab === item.id}
-						className={cn(
-							'-mb-px flex items-center gap-2 border-b-2 px-3.5 py-2.5 font-semibold transition-colors',
-							tab === item.id
-								? 'border-primary text-foreground'
-								: 'border-transparent text-muted-foreground hover:text-foreground',
-						)}
-						key={item.id}
-						onClick={() => navigate({ search: { tab: item.id } })}
-						role="tab"
-						type="button"
-					>
-						{item.label}
-						{item.id === 'worlds' || item.id === 'content' ? (
-							<span className="rounded-sm bg-secondary px-1.5 font-mono text-[11px] text-muted-foreground">
-								{item.id === 'worlds'
-									? setup.worlds
-									: setup.packs}
-							</span>
-						) : null}
-					</button>
-				))}
+				{TABS.filter((item) => item.id !== 'mods' || setup.modded).map(
+					(item) => (
+						<button
+							aria-selected={tab === item.id}
+							className={cn(
+								'-mb-px flex items-center gap-2 border-b-2 px-3.5 py-2.5 font-semibold transition-colors',
+								tab === item.id
+									? 'border-primary text-foreground'
+									: 'border-transparent text-muted-foreground hover:text-foreground',
+							)}
+							key={item.id}
+							onClick={() =>
+								navigate({ search: { tab: item.id } })
+							}
+							role="tab"
+							type="button"
+						>
+							{item.label}
+							{counts[item.id] !== undefined ? (
+								<span className="rounded-sm bg-secondary px-1.5 font-mono text-[11px] text-muted-foreground">
+									{counts[item.id]}
+								</span>
+							) : null}
+						</button>
+					),
+				)}
 			</div>
-			{tab === 'content' ? (
+			{tab === 'mods' && isModded(setup) ? (
+				<ModsTab version={setup} />
+			) : tab === 'content' || tab === 'mods' ? (
 				<div className="flex flex-col gap-3">
 					<div className="flex flex-wrap items-center gap-3">
 						<p className="flex-1 text-muted-foreground text-sm">
@@ -1095,7 +1257,9 @@ export function SetupPage() {
 							}}
 							size="sm"
 						>
-							Find add-ons for this setup
+							{setup.modded
+								? 'Find add-ons'
+								: 'Find add-ons for this setup'}
 						</Button>
 					</div>
 					<ContentTab rows={rows} setup={setup} />

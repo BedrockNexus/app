@@ -200,9 +200,12 @@ export function useSelectedVersion(): VersionInfo | null {
 export function usePlay() {
 	const queryClient = useQueryClient()
 	return useMutation({
-		mutationFn: (version: VersionInfo) => launchVersion(version.id),
+		mutationFn: (version: VersionInfo & { safeMode?: boolean }) =>
+			launchVersion(version.id, version.safeMode),
 		onSuccess: (_, version) => {
-			toast.success(`Starting ${versionLabel(version)}`)
+			toast.success(
+				`Starting ${versionLabel(version)}${version.safeMode ? ' without mods' : ''}`,
+			)
 		},
 		onError: (error, version) =>
 			showVersionError(error, `Couldn’t start ${versionLabel(version)}`),

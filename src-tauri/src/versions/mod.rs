@@ -8,8 +8,10 @@
 //! worlds (data.rs).
 
 pub mod catalog;
+pub mod crash;
 pub mod data;
 pub mod job;
+pub mod modded;
 pub mod system;
 pub mod worlds;
 
@@ -31,6 +33,8 @@ use catalog::{AvailableVersion, CatalogCache, Edition, PackageVersion};
 use data::{MAIN, Swap};
 
 const STORE_PREFIX: &str = "store-";
+/// Modded versions (see modded.rs): `modded-19a2b3c4d5e`.
+const MODDED_PREFIX: &str = "modded-";
 /// Joins a version id and a setup id: `release-1.26.6501.0:19a2b3c4d5e`.
 const SETUP_SEP: char = ':';
 
@@ -93,12 +97,15 @@ struct VersionsFile {
     /// Download game updates in the background, ready to install.
     #[serde(default)]
     auto_download: bool,
+    #[serde(default)]
+    modded: Vec<modded::ModdedVersion>,
 }
 
 #[derive(Default)]
 pub struct VersionsState {
     lock: Mutex<()>,
     catalog: CatalogCache,
+    loaders: crate::modded::levi::LoaderCache,
     installs: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
@@ -158,6 +165,20 @@ impl VersionsFile {
 
     fn setup(&self, base: &str, setup: &str) -> Option<&Setup> {
         self.setups.get(base)?.iter().find(|item| item.id == setup)
+    }
+
+    fn modded(&self, id: &str) -> Result<&modded::ModdedVersion> {
+        self.modded
+            .iter()
+            .find(|version| version.id == id)
+            .ok_or_else(|| Error::Other("That modded version doesn't exist any more.".into()))
+    }
+
+    fn modded_mut(&mut self, id: &str) -> Result<&mut modded::ModdedVersion> {
+        self.modded
+            .iter_mut()
+            .find(|version| version.id == id)
+            .ok_or_else(|| Error::Other("That modded version doesn't exist any more.".into()))
     }
 
     /// The data set a version or setup plays with.
@@ -233,6 +254,8 @@ pub struct VersionInfo {
     pub size: u64,
     pub installed_at: Option<DateTime<Utc>>,
     pub last_played_at: Option<DateTime<Utc>>,
+    /// Set for modded versions.
+    pub modded: Option<modded::ModdedInfo>,
 }
 
 #[derive(Debug, Serialize)]
@@ -260,6 +283,8 @@ pub struct Overview {
 pub struct RunningInfo {
     pub edition: Edition,
     pub version: String,
+    /// The app's version it runs from; None for the Store install.
+    pub id: Option<String>,
 }
 
 fn count_packs(set_root: &Path) -> usize {
@@ -284,17 +309,30 @@ pub fn running_game(app: &AppHandle) -> Option<RunningInfo> {
         return Some(RunningInfo {
             edition: game.edition,
             version: game.version.display(game.edition),
+            id: None,
         });
     }
     let file = read_file(app).ok()?;
     games.iter().find_map(|game| {
         let folder = game.path.as_deref()?.parent()?.canonicalize().ok()?;
+        let here = |path: &Path| path.canonicalize().ok().as_deref() == Some(folder.as_path());
         file.installed
             .iter()
-            .find(|version| version.path.canonicalize().ok().as_deref() == Some(folder.as_path()))
+            .find(|version| here(&version.path))
             .map(|version| RunningInfo {
                 edition: version.edition,
                 version: version.version.clone(),
+                id: Some(version.id.clone()),
+            })
+            .or_else(|| {
+                file.modded
+                    .iter()
+                    .find(|version| here(&version.path))
+                    .map(|version| RunningInfo {
+                        edition: Edition::Release,
+                        version: version.version.clone(),
+                        id: Some(version.id.clone()),
+                    })
             })
     })
 }
@@ -340,6 +378,7 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
                 size: 0,
                 installed_at: None,
                 last_played_at: None,
+                modded: None,
             });
             push_setups(&mut versions, &file, &profiles, &active, &id);
         }
@@ -377,6 +416,7 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
                 size: version.size,
                 installed_at: Some(version.installed_at),
                 last_played_at: version.last_played_at,
+                modded: None,
             });
             push_setups(&mut versions, &file, &profiles, &active, &version.id);
         }
@@ -392,6 +432,7 @@ pub fn overview(app: &AppHandle) -> Result<Overview> {
         (a.edition, PackageVersion::parse(&b.package_version))
             .cmp(&(b.edition, PackageVersion::parse(&a.package_version)))
     });
+    versions.extend(file.modded.iter().map(modded::row));
     let default_id = file
         .default_id
         .clone()
@@ -461,6 +502,7 @@ fn push_setups(
             size: 0,
             installed_at: Some(setup.created_at),
             last_played_at: setup.last_played_at,
+            modded: None,
         });
     }
     versions.extend(rows);
@@ -691,28 +733,36 @@ pub async fn install(app: AppHandle, id: String) -> Result<InstalledVersion> {
         return Err(Error::Other("That version is already installed.".into()));
     }
 
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let state = app.state::<VersionsState>();
-        let mut installs = state.installs.lock().unwrap_or_else(|e| e.into_inner());
-        if !installs.is_empty() {
-            return Err(Error::Other(
-                "Another version is installing. Wait for it to finish.".into(),
-            ));
-        }
-        installs.insert(id.clone(), cancel.clone());
-    }
+    let cancel = begin_install(&app, &id)?;
     let result = install_inner(&app, &entry, keep_version, &cancel).await;
+    end_install(&app, &id, &result);
+    result
+}
+
+/// Claims the one install slot; the flag turns true when it's cancelled.
+fn begin_install(app: &AppHandle, id: &str) -> Result<Arc<AtomicBool>> {
+    let state = app.state::<VersionsState>();
+    let mut installs = state.installs.lock().unwrap_or_else(|e| e.into_inner());
+    if !installs.is_empty() {
+        return Err(Error::Other(
+            "Another version is installing. Wait for it to finish.".into(),
+        ));
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    installs.insert(id.to_string(), cancel.clone());
+    Ok(cancel)
+}
+
+fn end_install<T>(app: &AppHandle, id: &str, result: &Result<T>) {
     app.state::<VersionsState>()
         .installs
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(&id);
-    match &result {
-        Ok(_) => emit(&app, &id, "done", 0, None, None),
-        Err(error) => emit(&app, &id, "error", 0, None, Some(error.to_string())),
+        .remove(id);
+    match result {
+        Ok(_) => emit(app, id, "done", 0, None, None),
+        Err(error) => emit(app, id, "error", 0, None, Some(error.to_string())),
     }
-    result
 }
 
 async fn install_inner(
@@ -818,6 +868,9 @@ fn edition_of(id: &str) -> Option<Edition> {
     if let Some(name) = id.strip_prefix(STORE_PREFIX) {
         return Edition::ALL.into_iter().find(|e| e.as_str() == name);
     }
+    if id.starts_with(MODDED_PREFIX) {
+        return Some(Edition::Release);
+    }
     let (edition, _) = id.split_once('-')?;
     Edition::ALL.into_iter().find(|e| e.as_str() == edition)
 }
@@ -849,7 +902,6 @@ fn activate_data(app: &AppHandle, edition: Edition, set: &str) -> Result<()> {
     outcome
 }
 
-/// Gets a version ready to run: its worlds in place and it registered.
 /// How to start a prepared version.
 pub enum Start {
     /// The Store install, through its registered package.
@@ -858,36 +910,10 @@ pub enum Start {
     Folder(PathBuf),
 }
 
-pub async fn prepare(app: &AppHandle, setup_ref: &str) -> Result<Start> {
-    let edition = edition_of(setup_ref).ok_or_else(|| Error::Other("Unknown version.".into()))?;
-    if system::game_running() {
-        return Err(Error::Other(
-            "Minecraft is already running. Close it to switch versions.".into(),
-        ));
-    }
-    let (id, _) = split_ref(setup_ref);
-    let set = read_file(app)?.data_set(setup_ref)?;
-
-    if id.starts_with(STORE_PREFIX) {
-        if !system::registered(edition)?.iter().any(|p| p.from_store) {
-            return Err(Error::Other(
-                "The Microsoft Store version isn't installed any more.".into(),
-            ));
-        }
-        activate_data(app, edition, &set)?;
-        note_played(app, setup_ref)?;
-        return Ok(Start::Store(edition));
-    }
-
-    let version = read_file(app)?
-        .find(id)
-        .cloned()
-        .ok_or_else(|| Error::Other("That version isn't installed.".into()))?;
-    if !version.path.join("Minecraft.Windows.exe").is_file() {
-        return Err(Error::Other(
-            "This version's files are missing. Uninstall it and install it again.".into(),
-        ));
-    }
+/// A version runs from its own folder only while nothing of its edition is
+/// registered; otherwise the game hands over to that package. The Store's
+/// install is copied first.
+async fn clear_registered(app: &AppHandle, id: &str, edition: Edition) -> Result<()> {
     let mut registered = system::registered(edition)?;
 
     // The Store's copy would be lost when another version is registered.
@@ -925,12 +951,47 @@ pub async fn prepare(app: &AppHandle, setup_ref: &str) -> Result<Start> {
         registered = system::registered(edition)?;
     }
 
-    // A version runs from its own folder only while nothing else of the
-    // edition is registered; otherwise the game hands over to that package.
     for package in &registered {
         system::remove(package, false)?;
     }
+    Ok(())
+}
 
+/// Gets a version ready to run, with its worlds in place.
+pub async fn prepare(app: &AppHandle, setup_ref: &str, safe_mode: bool) -> Result<Start> {
+    let edition = edition_of(setup_ref).ok_or_else(|| Error::Other("Unknown version.".into()))?;
+    if system::game_running() {
+        return Err(Error::Other(
+            "Minecraft is already running. Close it to switch versions.".into(),
+        ));
+    }
+    let (id, _) = split_ref(setup_ref);
+    if id.starts_with(MODDED_PREFIX) {
+        return modded::prepare(app, id, safe_mode).await.map(Start::Folder);
+    }
+    let set = read_file(app)?.data_set(setup_ref)?;
+
+    if id.starts_with(STORE_PREFIX) {
+        if !system::registered(edition)?.iter().any(|p| p.from_store) {
+            return Err(Error::Other(
+                "The Microsoft Store version isn't installed any more.".into(),
+            ));
+        }
+        activate_data(app, edition, &set)?;
+        note_played(app, setup_ref)?;
+        return Ok(Start::Store(edition));
+    }
+
+    let version = read_file(app)?
+        .find(id)
+        .cloned()
+        .ok_or_else(|| Error::Other("That version isn't installed.".into()))?;
+    if !version.path.join("Minecraft.Windows.exe").is_file() {
+        return Err(Error::Other(
+            "This version's files are missing. Uninstall it and install it again.".into(),
+        ));
+    }
+    clear_registered(app, id, edition).await?;
     activate_data(app, edition, &set)?;
     note_played(app, setup_ref)?;
     Ok(Start::Folder(version.path))
@@ -955,9 +1016,15 @@ fn note_played(app: &AppHandle, setup_ref: &str) -> Result<()> {
     })
 }
 
-/// Starts a version, optionally opening a `minecraft://` link in it.
-pub async fn launch(app: &AppHandle, id: &str, link: Option<String>) -> Result<()> {
-    match prepare(app, id).await? {
+/// Starts a version, optionally opening a `minecraft://` link in it. Safe
+/// mode starts a modded version with every mod off, once.
+pub async fn launch(
+    app: &AppHandle,
+    id: &str,
+    link: Option<String>,
+    safe_mode: bool,
+) -> Result<()> {
+    match prepare(app, id, safe_mode).await? {
         Start::Store(edition) => match link {
             Some(link) => app
                 .opener()
@@ -977,7 +1044,9 @@ pub async fn launch(app: &AppHandle, id: &str, link: Option<String>) -> Result<(
             if let Some(link) = link {
                 game.arg(link);
             }
-            game.spawn()?;
+            let started = std::time::SystemTime::now();
+            let game = game.spawn()?;
+            crash::watch(app, id, &folder, game, started, safe_mode);
         }
     }
     Ok(())
@@ -1003,12 +1072,21 @@ pub fn restore_main(app: &AppHandle) {
     for edition in Edition::ALL {
         let _ = activate_data(app, edition, MAIN);
     }
+    // Safe mode was for one launch.
+    for version in read_file(app).map(|file| file.modded).unwrap_or_default() {
+        let _ = crate::modded::mods::leave_safe_mode(&version.path);
+    }
 }
 
 // --- Managing ----------------------------------------------------------------
 
 pub fn set_default(app: &AppHandle, id: &str) -> Result<()> {
-    read_file(app)?.data_set(id)?;
+    let file = read_file(app)?;
+    if id.starts_with(MODDED_PREFIX) {
+        file.modded(id)?;
+    } else {
+        file.data_set(id)?;
+    }
     with_file(app, |file| {
         file.default_id = Some(id.to_string());
         Ok(())
@@ -1036,6 +1114,9 @@ pub fn set_own_data(app: &AppHandle, id: &str, own: bool) -> Result<()> {
 pub fn data_root(app: &AppHandle, id: &str) -> Result<(Edition, PathBuf)> {
     let edition = edition_of(id).ok_or_else(|| Error::Other("Unknown version.".into()))?;
     let file = read_file(app)?;
+    if id.starts_with(MODDED_PREFIX) {
+        return Ok((edition, crate::modded::data_dir(&file.modded(id)?.path)));
+    }
     let set = file.data_set(id)?;
     Ok((
         edition,
@@ -1117,23 +1198,7 @@ pub fn copy_worlds(app: &AppHandle, from: &str, to: &str) -> Result<CopyResult> 
     if from_root == to_root {
         return Err(Error::Other("Those already share their worlds.".into()));
     }
-    let worlds = data::copy_worlds(&from_root, &to_root)?;
-    let all: Vec<PathBuf> = data::world_dirs(&from_root)
-        .iter()
-        .filter_map(|dir| std::fs::read_dir(dir).ok())
-        .flat_map(|entries| {
-            entries
-                .filter_map(|entry| entry.ok())
-                .map(|entry| entry.path())
-        })
-        .filter(|path| path.is_dir())
-        .collect();
-    let packs = crate::packs::copy_used_packs(
-        &data::shared_com_mojang(&from_root),
-        &all,
-        &data::shared_com_mojang(&to_root),
-    )?;
-    Ok(CopyResult { worlds, packs })
+    modded::copy_data(&from_root, &to_root)
 }
 
 pub fn backup_worlds(app: &AppHandle, id: &str) -> Result<String> {
@@ -1143,6 +1208,7 @@ pub fn backup_worlds(app: &AppHandle, id: &str) -> Result<String> {
     let mut name = file
         .find(base)
         .map(|v| v.version.clone())
+        .or_else(|| file.modded(base).ok().map(|v| file_safe(&v.name)))
         .unwrap_or_else(|| "store".into());
     if let Some(setup) = setup.and_then(|setup| file.setup(base, setup)) {
         name = format!("{name} {}", file_safe(&setup.name));
@@ -1332,17 +1398,7 @@ pub async fn download_update(app: &AppHandle, id: &str) -> Result<()> {
         .into_iter()
         .find(|entry| entry.id == id)
         .ok_or_else(|| Error::Other("That version isn't in the list any more.".into()))?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let state = app.state::<VersionsState>();
-        let mut installs = state.installs.lock().unwrap_or_else(|e| e.into_inner());
-        if !installs.is_empty() {
-            return Err(Error::Other(
-                "Another version is installing. Wait for it to finish.".into(),
-            ));
-        }
-        installs.insert(id.to_string(), cancel.clone());
-    }
+    let cancel = begin_install(app, id)?;
     // An update that was downloaded and then overtaken is no use any more.
     if let Ok(entries) = std::fs::read_dir(path.parent().unwrap_or(&path)) {
         let prefix = format!("{}-", update.edition.as_str());
@@ -1360,15 +1416,7 @@ pub async fn download_update(app: &AppHandle, id: &str) -> Result<()> {
         emit(app, id, "downloading", received, total, None)
     })
     .await;
-    app.state::<VersionsState>()
-        .installs
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(id);
-    match &result {
-        Ok(()) => emit(app, id, "done", 0, None, None),
-        Err(error) => emit(app, id, "error", 0, None, Some(error.to_string())),
-    }
+    end_install(app, id, &result);
     result
 }
 
@@ -1769,10 +1817,17 @@ pub fn read_screenshot(app: &AppHandle, id: &str, shot: &str) -> Result<String> 
 }
 
 pub fn list_logs(app: &AppHandle, id: &str) -> Result<Vec<worlds::LogFile>> {
-    Ok(worlds::logs(&data_root(app, id)?.1))
+    let mut logs = worlds::logs(&data_root(app, id)?.1);
+    if id.starts_with(MODDED_PREFIX) {
+        logs.extend(worlds::mod_logs(&modded::find(app, id)?.path));
+    }
+    Ok(logs)
 }
 
 pub fn read_log(app: &AppHandle, id: &str, name: &str) -> Result<worlds::LogText> {
+    if id.starts_with(MODDED_PREFIX) && name.starts_with("mods/") {
+        return worlds::read_mod_log(&modded::find(app, id)?.path, name);
+    }
     worlds::read_log(&data_root(app, id)?.1, name)
 }
 
