@@ -125,3 +125,11 @@ device authorization in Better Auth). The session token is stored in Windows
 Credential Manager by the Rust side and never reaches the web view. For each
 signed-in call, Rust trades it at the Hub (`/api/auth/convex/token`) for a
 short-lived Convex token and sends that to `/v1/me` on the API.
+
+## License
+
+The source code is licensed under the
+[GNU General Public License v3.0](./LICENSE). The license does not grant rights
+to the BedrockNexus name or logo.
+
+BedrockNexus is not affiliated with Mojang Studios or Microsoft.
