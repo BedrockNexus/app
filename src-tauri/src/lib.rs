@@ -1,4 +1,5 @@
 mod account;
+mod discord;
 mod error;
 mod install;
 mod minecraft;
@@ -6,6 +7,7 @@ mod modded;
 mod packs;
 mod presence;
 mod records;
+mod settings;
 pub mod telemetry;
 pub mod versions;
 
@@ -693,19 +695,56 @@ fn mod_open_folder(app: AppHandle, id: String, folder: String) -> Result<()> {
         .map_err(|error| Error::Other(error.to_string()))
 }
 
+/// Opens the window when something in the tray needs an answer.
+#[tauri::command]
+fn app_show(app: AppHandle) {
+    settings::show_window(&app);
+}
+
+#[tauri::command]
+fn app_settings(app: AppHandle) -> settings::AppSettings {
+    settings::get(&app)
+}
+
+#[tauri::command]
+fn app_settings_set(app: AppHandle, change: settings::Change) -> Result<settings::AppSettings> {
+    settings::set(&app, change)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First, so a second copy hands over its link and stops right away.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            settings::show_window(app);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .args([settings::HIDDEN])
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(InstallLock::default())
         .manage(account::AccountState::default())
         .manage(presence::PresenceState::default())
         .manage(versions::VersionsState::default())
+        .manage(settings::SettingsState::default())
+        .manage(discord::DiscordState::default())
+        .on_window_event(settings::on_window_event)
         .setup(|app| {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || versions::restore_main(&handle));
             tauri::async_runtime::spawn(presence::run(app.handle().clone()));
+            // Only the installer registers links, so do it for `tauri dev` too.
+            #[cfg(debug_assertions)]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let _ = app.deep_link().register_all();
+            }
+            settings::setup(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -778,6 +817,9 @@ pub fn run() {
             mod_config_read,
             mod_config_write,
             mod_open_folder,
+            app_show,
+            app_settings,
+            app_settings_set,
         ])
         .build(tauri::generate_context!())
         .expect("error while building BedrockNexus")

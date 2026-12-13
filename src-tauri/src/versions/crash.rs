@@ -56,6 +56,8 @@ pub fn watch(
         if !is_crash(status.code()) {
             return;
         }
+        // The app may be in the tray, and the prompt is in its window.
+        crate::settings::show_window(&app);
         let _ = app.emit(
             "game-crashed",
             Crashed {

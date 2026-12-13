@@ -34,7 +34,7 @@ use data::{MAIN, Swap};
 
 const STORE_PREFIX: &str = "store-";
 /// Modded versions (see modded.rs): `modded-19a2b3c4d5e`.
-const MODDED_PREFIX: &str = "modded-";
+pub const MODDED_PREFIX: &str = "modded-";
 /// Joins a version id and a setup id: `release-1.26.6501.0:19a2b3c4d5e`.
 const SETUP_SEP: char = ':';
 

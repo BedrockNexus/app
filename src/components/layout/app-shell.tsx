@@ -19,11 +19,13 @@ import {
 	useFriends,
 	useFriendsPanel,
 } from '@/components/friends/friends-panel'
+import { AppLinksHost } from '@/components/layout/app-links-host'
 import { ProjectIcon } from '@/components/project-card'
 import { SearchInput } from '@/components/search-input'
 import { ProgressBar } from '@/components/version-progress'
 import { CrashDialogHost } from '@/components/versions/crash-dialog'
 import { useViewer } from '@/hooks/use-account'
+import { useAppUpdate } from '@/hooks/use-app-update'
 import { useAutoDownloadUpdates } from '@/hooks/use-game-updates'
 import { usePackUpdates } from '@/hooks/use-updates'
 import {
@@ -110,6 +112,31 @@ function DownloadBox() {
 	)
 }
 
+/** A newer BedrockNexus, downloaded and waiting for a restart. */
+function AppUpdateBox() {
+	const { update, install, busy } = useAppUpdate()
+	if (!update) return null
+	return (
+		<button
+			className="flex flex-col gap-0.5 rounded-lg border border-primary/40 bg-primary/10 p-3 text-left hover:border-primary disabled:opacity-60"
+			disabled={busy || install.isPending}
+			onClick={() => install.mutate(update)}
+			type="button"
+		>
+			<span className="font-semibold text-sm">
+				{install.isPending
+					? 'Restarting…'
+					: `BedrockNexus ${update.version} is ready`}
+			</span>
+			<span className="text-muted-foreground text-xs">
+				{busy
+					? 'Update once the current install is done'
+					: 'Restart to update'}
+			</span>
+		</button>
+	)
+}
+
 function Sidebar() {
 	const updates = useUpdateCount()
 	const path = useRouterState({ select: (state) => state.location.pathname })
@@ -161,6 +188,7 @@ function Sidebar() {
 				</Link>
 			</nav>
 			<div className="mt-auto flex flex-col gap-2.5 pt-4">
+				<AppUpdateBox />
 				<DownloadBox />
 				<AccountButton />
 			</div>
@@ -279,6 +307,7 @@ export function AppShell() {
 			</div>
 			<ContentDialogsHost />
 			<CrashDialogHost />
+			<AppLinksHost />
 		</FriendsPanelProvider>
 	)
 }

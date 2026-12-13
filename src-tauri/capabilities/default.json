@@ -1,11 +1,13 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "default",
-	"description": "The main window: core events, opening web and minecraft:// links, and picking files to add.",
+	"description": "The main window: core events, opening web and minecraft:// links, picking files to add, app updates, and bedrocknexus:// links.",
 	"windows": ["main"],
 	"permissions": [
 		"core:default",
 		"dialog:allow-open",
+		"updater:default",
+		"deep-link:default",
 		{
 			"identifier": "opener:allow-open-url",
 			"allow": [

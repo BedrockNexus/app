@@ -33,7 +33,11 @@ init({
 
 const queryClient = new QueryClient({
 	defaultOptions: {
+		// Most calls go to Rust, which works offline: without this, Play and
+		// the installed versions would wait for a connection.
+		mutations: { networkMode: 'always' },
 		queries: {
+			networkMode: 'always',
 			staleTime: 60_000,
 			retry: 1,
 			refetchOnWindowFocus: false,

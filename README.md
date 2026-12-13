@@ -82,6 +82,28 @@ scripts/
   build-loader.ps1   Builds the folder loader for modded versions
 ```
 
+## Releases and updates
+
+Pushing a `v*` tag builds a draft release (`.github/workflows/release.yml`).
+Installed apps check the newest published release every few hours, download
+it in the background and ask before restarting.
+
+Updates are signed. The public key is in `src-tauri/tauri.conf.json`; the
+private key is the repository secret `TAURI_SIGNING_PRIVATE_KEY`, and without
+it installed apps can't be updated. `src-tauri/tauri.release.conf.json` turns
+the signed files on for releases only, so `bun tauri build` works without the
+key.
+
+The repository variable `DISCORD_APP_ID` (a Discord application with an image
+named `logo`) turns on the Discord status. Without it the setting is hidden.
+
+## Links
+
+`bedrocknexus://` links open pages in the app: `open`, `addons/<id>`,
+`resource-packs/<id>`, `mods/<id>`, each with `/install` (and
+`?version=<version>`), and `servers/<id>` with `/join`. A link never installs
+or joins by itself; the app asks first (`src/lib/app-links.ts`).
+
 ## Signing in
 
 The app signs in with a code you approve on bedrocknexus.com/device (OAuth

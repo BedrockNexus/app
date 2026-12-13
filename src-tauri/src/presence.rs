@@ -151,10 +151,9 @@ pub async fn run(app: AppHandle) {
             let app = app.clone();
             move || {
                 let playing = versions::system::game_running();
-                (
-                    playing,
-                    playing.then(|| versions::running_game(&app)).flatten(),
-                )
+                let game = playing.then(|| versions::running_game(&app)).flatten();
+                crate::discord::update(&app, game.as_ref());
+                (playing, game)
             }
         })
         .await

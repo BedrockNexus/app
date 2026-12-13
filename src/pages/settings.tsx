@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useViewer } from '@/hooks/use-account'
+import { useAppUpdate } from '@/hooks/use-app-update'
 import { useVersionAction, useVersions } from '@/hooks/use-versions'
 import {
 	type FriendSettings,
@@ -23,6 +24,7 @@ import {
 	unblockUser,
 	updateFriendSettings,
 } from '@/lib/account'
+import { type AppSettings, getAppSettings, setAppSettings } from '@/lib/app'
 import { findMinecraft, isTauri, revealPath } from '@/lib/native'
 import { setAutoDownload } from '@/lib/versions'
 
@@ -70,6 +72,124 @@ function GameUpdateSettings() {
 					}
 				/>
 			</label>
+		</section>
+	)
+}
+
+const APP_SETTINGS: {
+	key: keyof AppSettings
+	label: string
+	description: string
+}[] = [
+	{
+		key: 'closeToTray',
+		label: 'Keep running when I close the window',
+		description:
+			'BedrockNexus stays by the clock, so friends still see you online and downloads finish.',
+	},
+	{
+		key: 'startOnLogin',
+		label: 'Start with Windows',
+		description: 'It opens quietly by the clock, without a window.',
+	},
+	{
+		key: 'discord',
+		label: 'Show Minecraft on Discord',
+		description:
+			'Your Discord status shows the game version while you play. Servers aren’t shown.',
+	},
+]
+
+/** How the app itself behaves. */
+function AppSettingsSection() {
+	const queryClient = useQueryClient()
+	const settings = useQuery({
+		queryKey: ['app-settings'],
+		queryFn: getAppSettings,
+	})
+	const change = useMutation({
+		mutationFn: setAppSettings,
+		onSuccess: (next) => queryClient.setQueryData(['app-settings'], next),
+		onError: (error) =>
+			toast.error('Couldn’t change that', { description: String(error) }),
+	})
+	return (
+		<section className="flex flex-col gap-3">
+			<h2 className="font-semibold text-lg">App</h2>
+			<div className="flex flex-col divide-y rounded-lg border bg-card">
+				{APP_SETTINGS.filter(
+					// Builds without a Discord application can't show anything.
+					({ key }) =>
+						key !== 'discord' || settings.data?.discord != null,
+				).map((row) => (
+					<label
+						className="flex cursor-pointer items-center gap-4 px-4 py-3"
+						htmlFor={`app-${row.key}`}
+						key={row.key}
+					>
+						<span className="flex min-w-0 flex-1 flex-col">
+							<span className="font-medium">{row.label}</span>
+							<span className="text-muted-foreground text-sm">
+								{row.description}
+							</span>
+						</span>
+						<Switch
+							checked={settings.data?.[row.key] ?? false}
+							disabled={!settings.data || change.isPending}
+							id={`app-${row.key}`}
+							onCheckedChange={(checked) =>
+								change.mutate({ [row.key]: checked })
+							}
+						/>
+					</label>
+				))}
+			</div>
+		</section>
+	)
+}
+
+function About({ version }: { version: string | undefined }) {
+	const { update, check, install, busy } = useAppUpdate()
+	return (
+		<section className="flex flex-col gap-3">
+			<h2 className="font-semibold text-lg">About</h2>
+			<div className="flex flex-wrap items-center gap-4 rounded-lg border bg-card px-4 py-3">
+				<span className="flex min-w-48 flex-1 flex-col">
+					<span className="font-medium">
+						BedrockNexus {version ? `v${version}` : ''}
+					</span>
+					<span className="text-muted-foreground text-sm">
+						{update
+							? `Version ${update.version} is downloaded. Restart to update.`
+							: check.isFetching
+								? 'Checking for updates…'
+								: check.isError
+									? 'Couldn’t check for updates. Try again later.'
+									: 'Updates download by themselves and ask before restarting.'}
+					</span>
+				</span>
+				{update ? (
+					<Button
+						disabled={busy || install.isPending}
+						onClick={() => install.mutate(update)}
+					>
+						Restart to update
+					</Button>
+				) : isTauri() ? (
+					<Button
+						disabled={check.isFetching}
+						onClick={async () => {
+							const result = await check.refetch()
+							if (result.isSuccess && !result.data) {
+								toast.success('You have the latest version')
+							}
+						}}
+						variant="outline"
+					>
+						Check for updates
+					</Button>
+				) : null}
+			</div>
 		</section>
 	)
 }
@@ -261,16 +381,13 @@ export function SettingsPage() {
 					)}
 				</section>
 
+				{isTauri() ? <AppSettingsSection /> : null}
+
 				{isTauri() ? <GameUpdateSettings /> : null}
 
 				{viewer.data ? <FriendSettingsSection /> : null}
 
-				<section className="flex flex-col gap-1">
-					<h2 className="font-semibold text-lg">About</h2>
-					<p className="text-muted-foreground text-sm">
-						BedrockNexus {version.data ? `v${version.data}` : ''}
-					</p>
-				</section>
+				<About version={version.data} />
 			</div>
 		</div>
 	)
