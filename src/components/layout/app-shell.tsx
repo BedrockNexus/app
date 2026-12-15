@@ -3,6 +3,7 @@ import {
 	Home01Icon,
 	Layers01Icon,
 	Package01Icon,
+	UserGroupIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import {
@@ -252,28 +253,31 @@ function FriendsButton() {
 	return (
 		<button
 			aria-expanded={open}
-			className="inline-flex h-11 items-center gap-2.5 rounded-lg border border-input bg-card pr-3 pl-2 font-semibold transition-colors hover:border-muted-foreground"
+			className="inline-flex h-11 items-center gap-2 rounded-lg border border-input bg-card px-3 font-semibold transition-colors hover:border-muted-foreground"
 			onClick={() => setOpen(true)}
 			type="button"
 		>
-			{online.length > 0 ? (
-				<span aria-hidden className="flex">
-					{online.slice(0, 3).map((friend, index) => (
-						<ProjectIcon
-							className={cn(
-								'size-[26px] rounded-full border-2 border-card text-[11px]',
-								index > 0 && '-ml-2',
-							)}
-							key={friend.user.id}
-							name={friend.user.displayName}
-							src={friend.user.imageUrl}
-						/>
-					))}
-				</span>
-			) : null}
+			<HugeiconsIcon
+				aria-hidden
+				className="size-5 text-muted-foreground"
+				icon={UserGroupIcon}
+			/>
 			Friends
 			{online.length > 0 ? (
-				<span className="font-medium text-online text-xs">
+				<span className="flex items-center gap-1.5 font-medium text-online text-xs">
+					<span aria-hidden className="flex">
+						{online.slice(0, 3).map((friend, index) => (
+							<ProjectIcon
+								className={cn(
+									'size-6 rounded-full border-2 border-card text-[10px]',
+									index > 0 && '-ml-2',
+								)}
+								key={friend.user.id}
+								name={friend.user.displayName}
+								src={friend.user.imageUrl}
+							/>
+						))}
+					</span>
 					{online.length} online
 				</span>
 			) : null}
