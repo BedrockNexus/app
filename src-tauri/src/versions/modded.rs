@@ -98,6 +98,66 @@ fn loader_dll(app: &AppHandle) -> Result<PathBuf> {
         .join(modded::FOLDER_LOADER))
 }
 
+/// What a modded version is called until someone names it: the game's version,
+/// then the mod loader and its version.
+pub(super) fn auto_name(version: &str, loader_version: &str) -> String {
+    format!("{version} LeviLamina {loader_version}")
+}
+
+fn is_version(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c.is_ascii_digit() || c == '.')
+}
+
+/// Whether nobody typed this name: ours, the one before 0.3.2 ("Modded
+/// 1.26.60"), or the one LeviLauncher gives ("My 1.26.60.05 Instance"). Each
+/// may end in " (2)".
+fn is_auto_name(name: &str) -> bool {
+    let name = match name
+        .strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once(" ("))
+    {
+        Some((rest, number)) if number.parse::<u32>().is_ok() => rest,
+        _ => name,
+    };
+    name.split_once(" LeviLamina ")
+        .is_some_and(|(game, loader)| is_version(game) && is_version(loader))
+        || name.strip_prefix("Modded ").is_some_and(is_version)
+        || name
+            .strip_prefix("My ")
+            .and_then(|rest| rest.strip_suffix(" Instance"))
+            .is_some_and(is_version)
+}
+
+/// The automatic name, numbered when another version has it.
+fn free_auto_name(list: &[ModdedVersion], except: &str, game: &str, loader: &str) -> String {
+    let base = auto_name(game, loader);
+    let taken = |name: &str| {
+        list.iter()
+            .any(|version| version.id != except && version.name.eq_ignore_ascii_case(name))
+    };
+    let mut name = base.clone();
+    let mut number = 2;
+    while taken(&name) {
+        name = format!("{base} ({number})");
+        number += 1;
+    }
+    name
+}
+
+/// Keeps automatic names up to date with what the versions hold.
+pub(super) fn refresh_names(list: &mut [ModdedVersion]) {
+    for index in 0..list.len() {
+        let version = &list[index];
+        let base = auto_name(&version.version, &version.loader_version);
+        let current = version.name == base || version.name.starts_with(&format!("{base} ("));
+        if current || !is_auto_name(&version.name) {
+            continue;
+        }
+        let name = free_auto_name(list, &version.id, &version.version, &version.loader_version);
+        list[index].name = name;
+    }
+}
+
 fn check_name(app: &AppHandle, name: &str, except: Option<&str>) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
@@ -378,8 +438,19 @@ pub(super) async fn prepare(app: &AppHandle, id: &str, safe_mode: bool) -> Resul
 
 // --- Looking after it ---------------------------------------------------------
 
+/// An empty name goes back to the automatic one.
 pub fn rename(app: &AppHandle, id: &str, name: &str) -> Result<()> {
-    let name = check_name(app, name, Some(id))?;
+    let name = if name.trim().is_empty() {
+        let version = find(app, id)?;
+        free_auto_name(
+            &read_file(app)?.modded,
+            id,
+            &version.version,
+            &version.loader_version,
+        )
+    } else {
+        check_name(app, name, Some(id))?
+    };
     with_file(app, |file| {
         file.modded_mut(id)?.name = name;
         Ok(())
@@ -580,4 +651,56 @@ pub fn write_mod_config(
 
 pub fn mod_folder(app: &AppHandle, id: &str, folder: &str) -> Result<PathBuf> {
     mods::folder(&find(app, id)?.path, folder)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn version(id: &str, name: &str, game: &str, loader: &str) -> ModdedVersion {
+        ModdedVersion {
+            id: id.into(),
+            name: name.into(),
+            version: game.into(),
+            package_version: String::new(),
+            loader_version: loader.into(),
+            path: PathBuf::new(),
+            size: 0,
+            installed_at: Utc::now(),
+            last_played_at: None,
+        }
+    }
+
+    #[test]
+    fn automatic_names_follow_the_version() {
+        let mut list = [
+            version("1", "Modded 1.26.60", "1.26.60", "26.60.14"),
+            version("2", "My 1.26.60.05 Instance", "1.26.60", "26.60.14"),
+            version("3", "1.26.60 LeviLamina 26.60.14", "1.26.70", "26.70.1"),
+            version("4", "Modded 1.26.50 (2)", "1.26.50", "26.50.2"),
+            version("5", "1.26.70 LeviLamina 26.70.1 (3)", "1.26.70", "26.70.1"),
+            // Typed by someone: left alone.
+            version("6", "My Friends Instance", "1.26.60", "26.60.14"),
+            version("7", "Modded survival", "1.26.60", "26.60.14"),
+        ];
+        refresh_names(&mut list);
+        let names: Vec<&str> = list.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                // The third still had this name at that point.
+                "1.26.60 LeviLamina 26.60.14 (2)",
+                "1.26.60 LeviLamina 26.60.14 (3)",
+                "1.26.70 LeviLamina 26.70.1",
+                "1.26.50 LeviLamina 26.50.2",
+                "1.26.70 LeviLamina 26.70.1 (3)",
+                "My Friends Instance",
+                "Modded survival",
+            ]
+        );
+        assert_eq!(
+            free_auto_name(&list, "3", "1.26.70", "26.70.1"),
+            "1.26.70 LeviLamina 26.70.1"
+        );
+    }
 }

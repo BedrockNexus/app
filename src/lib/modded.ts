@@ -68,6 +68,11 @@ export function createModded(
 	})
 }
 
+/** What a modded version is called until someone names it. */
+export const automaticName = (gameVersion: string, loaderVersion: string) =>
+	`${gameVersion} LeviLamina ${loaderVersion}`
+
+/** An empty name goes back to the automatic one. */
 export function renameModded(id: string, name: string) {
 	return invoke<void>('modded_rename', { id, name })
 }

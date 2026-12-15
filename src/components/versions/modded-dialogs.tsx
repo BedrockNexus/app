@@ -33,6 +33,7 @@ import {
 	useVersions,
 } from '@/hooks/use-versions'
 import {
+	automaticName,
 	deleteModded,
 	type ModdedVersionInfo,
 	newerThan,
@@ -92,9 +93,12 @@ export function CreateModdedDialog({
 		modded.some(
 			(item) => item.modded.name.toLowerCase() === name.toLowerCase(),
 		)
-	let suggested = release ? `Modded ${release.gameVersion}` : ''
+	const automatic = release
+		? automaticName(release.gameVersion, release.version)
+		: ''
+	let suggested = automatic
 	for (let n = 2; taken(suggested); n++) {
-		suggested = `Modded ${release?.gameVersion} (${n})`
+		suggested = `${automatic} (${n})`
 	}
 	const name = typedName ?? suggested
 	const rows = versions.data?.versions ?? []
@@ -304,6 +308,10 @@ export function RenameModdedDialog({
 }) {
 	const action = useVersionAction()
 	const [name, setName] = useState(version.modded.name)
+	const automatic = automaticName(
+		version.version,
+		version.modded.loaderVersion,
+	)
 	return (
 		<Dialog onOpenChange={onOpenChange} open>
 			<DialogContent>
@@ -314,11 +322,11 @@ export function RenameModdedDialog({
 					id="rename-modded"
 					onSubmit={(event) => {
 						event.preventDefault()
-						if (!name.trim()) return
 						action.mutate(
 							{
 								run: () => renameModded(version.id, name),
-								done: () => `Renamed to ${name.trim()}`,
+								done: () =>
+									`Renamed to ${name.trim() || automatic}`,
 								failed: 'Couldn’t rename it',
 							},
 							{ onSuccess: () => onOpenChange(false) },
@@ -330,6 +338,7 @@ export function RenameModdedDialog({
 						autoFocus
 						maxLength={40}
 						onChange={(event) => setName(event.target.value)}
+						placeholder={automatic}
 						value={name}
 					/>
 				</form>
@@ -341,7 +350,7 @@ export function RenameModdedDialog({
 						Cancel
 					</Button>
 					<Button
-						disabled={!name.trim() || action.isPending}
+						disabled={action.isPending}
 						form="rename-modded"
 						type="submit"
 					>

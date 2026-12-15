@@ -31,13 +31,9 @@ struct Shown {
 }
 
 fn describe(game: &RunningInfo) -> String {
-    let modded = game
-        .id
-        .as_deref()
-        .is_some_and(|id| id.starts_with(crate::versions::MODDED_PREFIX));
-    match (game.edition, modded) {
+    match (game.edition, &game.loader_version) {
         (Edition::Preview, _) => format!("Minecraft Preview {}", game.version),
-        (_, true) => format!("Minecraft {} with mods", game.version),
+        (_, Some(loader)) => format!("Minecraft {} LeviLamina {loader}", game.version),
         _ => format!("Minecraft {}", game.version),
     }
 }
@@ -92,21 +88,19 @@ mod tests {
 
     #[test]
     fn describes_the_game() {
-        let game = |edition, id: &str| RunningInfo {
+        let game = |edition, loader: Option<&str>| RunningInfo {
             edition,
             version: "1.26.60".into(),
-            id: Some(id.into()),
+            id: None,
+            loader_version: loader.map(Into::into),
         };
+        assert_eq!(describe(&game(Edition::Release, None)), "Minecraft 1.26.60");
         assert_eq!(
-            describe(&game(Edition::Release, "release-1")),
-            "Minecraft 1.26.60"
+            describe(&game(Edition::Release, Some("26.60.14"))),
+            "Minecraft 1.26.60 LeviLamina 26.60.14"
         );
         assert_eq!(
-            describe(&game(Edition::Release, "modded-1")),
-            "Minecraft 1.26.60 with mods"
-        );
-        assert_eq!(
-            describe(&game(Edition::Preview, "preview-1")),
+            describe(&game(Edition::Preview, None)),
             "Minecraft Preview 1.26.60"
         );
     }

@@ -292,7 +292,7 @@ export function AppShell() {
 			<div className="flex h-full">
 				<Sidebar />
 				<main
-					className="min-w-0 flex-1 overflow-y-auto"
+					className="isolate min-w-0 flex-1 overflow-y-auto"
 					id="main-scroll"
 				>
 					<div className="flex flex-wrap items-center gap-3 px-8 pt-5 pb-4">

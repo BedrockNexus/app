@@ -1,10 +1,4 @@
-import {
-	ArrowDown01Icon,
-	ArrowRight01Icon,
-	PlayIcon,
-} from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { useQueries } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
 	FriendAvatar,
@@ -13,39 +7,25 @@ import {
 	useFriends,
 	useFriendsPanel,
 } from '@/components/friends/friends-panel'
+import { PlayHero } from '@/components/home/play-hero'
 import { ProjectIcon } from '@/components/project-card'
 import { Button } from '@/components/ui/button'
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuGroup,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
-import { ModdedTag } from '@/components/versions/modded-card'
+import { RepairNotice } from '@/components/versions/mods-tab'
 import { GameUpdateNotice } from '@/components/versions/update-dialog'
 import { useViewer } from '@/hooks/use-account'
 import { useVersionUpdates } from '@/hooks/use-game-updates'
 import { usePackUpdates } from '@/hooks/use-updates'
-import {
-	setSelectedVersion,
-	useJoin,
-	usePlay,
-	useSelectedVersion,
-	useVersions,
-} from '@/hooks/use-versions'
-import { api, unwrap } from '@/lib/api/client'
+import { useJoin, useSelectedVersion } from '@/hooks/use-versions'
+import { api, type ServerSummary, unwrap } from '@/lib/api/client'
+import { serverListQuery } from '@/lib/api/queries'
 import { formatCount, formatRelative } from '@/lib/format'
+import { isModded } from '@/lib/modded'
 import { isTauri } from '@/lib/native'
-import { openExternal } from '@/lib/open'
 import { getRecentServers } from '@/lib/recent'
 import { cn } from '@/lib/utils'
-import { type VersionInfo, versionLabel } from '@/lib/versions'
+import { listWorlds, type VersionInfo, type WorldInfo } from '@/lib/versions'
+
+const LINK = 'text-[13px] text-highlight hover:underline'
 
 function SectionTitle({
 	children,
@@ -55,319 +35,239 @@ function SectionTitle({
 	action?: React.ReactNode
 }) {
 	return (
-		<div className="flex items-baseline justify-between">
+		<div className="flex items-baseline justify-between gap-4">
 			<h2 className="font-display font-semibold text-lg">{children}</h2>
 			{action}
 		</div>
 	)
 }
 
-const CARD = 'flex items-center gap-3 rounded-lg border bg-card p-3'
-
-function versionNote(version: VersionInfo) {
-	if (version.modded) {
-		const { mods } = version.modded
-		return `Minecraft ${version.version} · ${mods} mod${mods === 1 ? '' : 's'}`
-	}
-	if (version.source === 'store') return 'Microsoft Store · your main worlds'
-	return version.ownData ? 'Its own worlds and packs' : 'Your main worlds'
+/** Game updates, a missing mod loader and pack updates, in one place. */
+function Notices() {
+	const selected = useSelectedVersion()
+	const games = useVersionUpdates()
+	const { updates } = usePackUpdates()
+	const names = updates.map(({ pack }) => pack.name)
+	const items = [
+		...(games.data ?? []).map((update) => (
+			<GameUpdateNotice key={update.fromId} update={update} />
+		)),
+		isModded(selected) && selected.modded.needsRepair ? (
+			<RepairNotice key="repair" version={selected} />
+		) : null,
+		updates.length > 0 ? (
+			<div
+				className="flex flex-wrap items-center gap-3 rounded-md border bg-card px-3 py-2.5"
+				key="packs"
+			>
+				<span aria-hidden className="flex">
+					{updates.slice(0, 3).map(({ pack }, index) => (
+						<ProjectIcon
+							className={cn(
+								'size-8 border-2 border-card text-xs',
+								index > 0 && '-ml-2.5',
+							)}
+							key={pack.path}
+							name={pack.name}
+							src={pack.icon}
+						/>
+					))}
+				</span>
+				<span className="flex min-w-48 flex-1 flex-col gap-0.5">
+					<span className="font-semibold text-sm">
+						{updates.length === 1
+							? 'A pack update is ready'
+							: `${updates.length} pack updates are ready`}
+					</span>
+					<span className="truncate text-muted-foreground text-xs">
+						{names.length > 3
+							? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+							: names.join(', ')}
+					</span>
+				</span>
+				<Button
+					nativeButton={false}
+					render={<Link search={{ tab: 'updates' }} to="/library" />}
+					size="sm"
+					variant="outline"
+				>
+					See updates
+				</Button>
+			</div>
+		) : null,
+	].filter(Boolean)
+	if (!items.length) return null
+	return <div className="flex flex-col gap-2">{items}</div>
 }
 
-function PlayHero() {
-	const versions = useVersions()
-	const selected = useSelectedVersion()
-	const play = usePlay()
-	const list = versions.data?.versions ?? []
-	const running = versions.data?.running
-	const playing =
-		running && (list.find((item) => item.id === running.id) ?? running)
-
-	const hero =
-		'relative flex flex-wrap items-end gap-7 rounded-lg border bg-card p-8 [background-image:repeating-linear-gradient(0deg,rgba(255,255,255,0.025)_0_2px,transparent_2px_32px),repeating-linear-gradient(90deg,rgba(255,255,255,0.025)_0_2px,transparent_2px_32px)]'
-
-	if (isTauri() && versions.isPending) {
-		return <Skeleton className="h-60 rounded-lg" />
-	}
-	if (!selected) {
-		return (
-			<section className={hero}>
-				<div className="flex flex-[1_1_340px] flex-col gap-3">
-					<span className="font-mono text-[12px] text-highlight tracking-[0.06em]">
-						MINECRAFT: BEDROCK EDITION
-					</span>
-					<h1 className="font-bold font-display text-[44px] leading-none">
-						Get Minecraft first
-					</h1>
-					<p className="max-w-[480px] text-muted-foreground leading-normal">
-						{isTauri()
-							? 'Install Minecraft from the Microsoft Store once. Then play it, and any other version, from here.'
-							: 'Open the BedrockNexus app to play.'}
-					</p>
-				</div>
-				{isTauri() ? (
-					<Button
-						onClick={() =>
-							openExternal(
-								'ms-windows-store://pdp/?ProductId=9NBLGGH2JHXJ',
-							)
-						}
-						size="xl"
-					>
-						Open Microsoft Store
-					</Button>
-				) : null}
-			</section>
-		)
-	}
-
+function WorldCard({
+	version,
+	world,
+}: {
+	version: VersionInfo
+	world: WorldInfo
+}) {
 	return (
-		<section className={hero}>
-			<div className="flex flex-[1_1_340px] flex-col gap-3">
-				<span className="font-mono text-[12px] text-highlight tracking-[0.06em]">
-					MINECRAFT: BEDROCK EDITION
+		<Link
+			className="group flex flex-col gap-2 rounded-lg outline-none"
+			params={{ id: version.id }}
+			search={{ tab: 'worlds' }}
+			to="/versions/$id"
+		>
+			<span className="relative aspect-video overflow-hidden rounded-md border bg-stone group-hover:border-input group-focus-visible:ring-2 group-focus-visible:ring-ring">
+				{world.icon ? (
+					<img
+						alt=""
+						className="size-full object-cover"
+						draggable={false}
+						src={world.icon}
+					/>
+				) : (
+					<span className="world-placeholder absolute inset-0" />
+				)}
+			</span>
+			<span className="flex flex-col">
+				<span className="truncate font-semibold text-sm group-hover:text-primary">
+					{world.name}
 				</span>
-				<h1 className="font-bold font-display text-[44px] leading-none">
-					{running ? 'Playing now' : 'Ready to play'}
-				</h1>
-				<p className="max-w-[480px] text-muted-foreground leading-normal">
-					{playing
-						? `${versionLabel(playing)} is running. Close it to switch versions.`
-						: selected.modded
-							? `Minecraft ${selected.version} with LeviLamina and its own worlds. Nothing here touches your normal versions.`
-							: selected.ownData
-								? 'This version keeps its own worlds and packs, so nothing you made in other versions is touched.'
-								: 'Your worlds and packs are ready. Pick another version below any time.'}
-				</p>
-				<div className="mt-1 flex flex-wrap gap-2 text-secondary-foreground text-xs">
-					<span className="inline-flex h-7 items-center gap-1.5 rounded-md bg-secondary px-2.5">
-						<span className="size-[7px] rounded-[2px] bg-online" />
-						{versionLabel(selected)}
-					</span>
-					<span className="inline-flex h-7 items-center rounded-md bg-secondary px-2.5">
-						{selected.packs} pack{selected.packs === 1 ? '' : 's'}{' '}
-						in this version
-					</span>
-					<span className="inline-flex h-7 items-center rounded-md bg-secondary px-2.5">
-						{selected.worlds} world
-						{selected.worlds === 1 ? '' : 's'}
-					</span>
-					{selected.modded ? (
+				<span className="text-muted-foreground text-xs">
+					{world.modified
+						? `Played ${formatRelative(world.modified)}`
+						: 'Not played yet'}
+				</span>
+			</span>
+		</Link>
+	)
+}
+
+/** The selected version's worlds, last played first. */
+function RecentWorlds() {
+	const selected = useSelectedVersion()
+	const worlds = useQuery({
+		queryKey: ['worlds', selected?.id],
+		queryFn: () => listWorlds(selected?.id ?? ''),
+		enabled: isTauri() && Boolean(selected),
+	})
+	if (!selected || worlds.isPending || worlds.isError) return null
+	const list = [...(worlds.data ?? [])]
+		.sort((a, b) => (b.modified ?? '').localeCompare(a.modified ?? ''))
+		.slice(0, 4)
+	return (
+		<section className="flex flex-col gap-3">
+			<SectionTitle
+				action={
+					list.length ? (
 						<Link
-							className="inline-flex h-7 items-center rounded-md bg-violet-400/10 px-2.5 text-violet-300 hover:bg-violet-400/20"
+							className={LINK}
 							params={{ id: selected.id }}
-							search={{ tab: 'mods' }}
+							search={{ tab: 'worlds' }}
 							to="/versions/$id"
 						>
-							{selected.modded.mods} mod
-							{selected.modded.mods === 1 ? '' : 's'}
-						</Link>
-					) : null}
-				</div>
-			</div>
-			<div className="flex flex-[0_1_320px] flex-col items-stretch gap-2.5">
-				<button
-					className="ore-primary flex h-[60px] items-center justify-center gap-3 font-bold font-display text-[22px] text-primary-foreground tracking-[0.06em] disabled:opacity-60"
-					disabled={play.isPending || Boolean(running)}
-					onClick={() => play.mutate(selected)}
-					type="button"
-				>
-					<HugeiconsIcon className="size-[22px]" icon={PlayIcon} />
-					{play.isPending ? 'STARTING…' : 'PLAY'}
-				</button>
-				<DropdownMenu>
-					<DropdownMenuTrigger className="flex h-12 items-center justify-between rounded-lg border border-input bg-sidebar px-3.5 text-left font-medium">
-						<span className="flex flex-col leading-tight">
-							<span className="text-[11px] text-muted-foreground">
-								Version
-							</span>
-							<span>{versionLabel(selected)}</span>
-						</span>
-						<HugeiconsIcon
-							className="size-4"
-							icon={ArrowDown01Icon}
-						/>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent
-						align="start"
-						className="w-(--anchor-width) p-1.5"
-					>
-						<DropdownMenuGroup>
-							<DropdownMenuLabel className="text-[11px] uppercase tracking-[0.08em]">
-								Installed
-							</DropdownMenuLabel>
-							<DropdownMenuRadioGroup
-								onValueChange={(id) =>
-									setSelectedVersion(id as string)
-								}
-								value={selected.id}
-							>
-								{list.map((version) => (
-									<DropdownMenuRadioItem
-										className="py-2"
-										key={version.id}
-										value={version.id}
-									>
-										<span className="flex flex-1 flex-col leading-snug">
-											<span className="font-semibold">
-												{versionLabel(version)}
-											</span>
-											<span className="text-muted-foreground text-xs">
-												{versionNote(version)}
-											</span>
-										</span>
-										{version.isDefault ? (
-											<span className="rounded-sm bg-primary/15 px-1.5 font-semibold text-[11px] text-primary">
-												Default
-											</span>
-										) : version.modded ? (
-											<ModdedTag />
-										) : version.edition === 'preview' ? (
-											<span className="rounded-sm bg-secondary px-1.5 font-semibold text-[11px] text-muted-foreground">
-												Preview
-											</span>
-										) : null}
-									</DropdownMenuRadioItem>
-								))}
-							</DropdownMenuRadioGroup>
-						</DropdownMenuGroup>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem
-							className="justify-between text-highlight"
-							render={
-								<Link
-									to="/versions"
-									search={{ tab: 'installed' }}
-								/>
-							}
-						>
-							Manage versions
-							<HugeiconsIcon icon={ArrowRight01Icon} />
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			</div>
-		</section>
-	)
-}
-
-function FriendsPlaying() {
-	const viewer = useViewer()
-	const friends = useFriends(Boolean(viewer.data))
-	const { setOpen } = useFriendsPanel()
-	if (!viewer.data) return null
-	const playing = (friends.data ?? []).filter(
-		(friend) => friend.status.playing,
-	)
-	return (
-		<section className="flex flex-col gap-2.5">
-			<SectionTitle
-				action={
-					<button
-						className="text-[13px] text-highlight hover:underline"
-						onClick={() => setOpen(true)}
-						type="button"
-					>
-						All friends
-					</button>
-				}
-			>
-				Friends playing now
-			</SectionTitle>
-			{friends.isPending ? (
-				<Skeleton className="h-16" />
-			) : playing.length === 0 ? (
-				<p className="rounded-lg border border-dashed px-4 py-5 text-muted-foreground text-sm">
-					None of your friends are playing right now.
-				</p>
-			) : (
-				<div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
-					{playing.map((friend) => (
-						<div className={CARD} key={friend.user.id}>
-							<FriendAvatar online user={friend.user} />
-							<span className="flex min-w-0 flex-1 flex-col">
-								<span className="font-semibold">
-									{friend.user.displayName}
-								</span>
-								<span className="truncate text-muted-foreground text-xs">
-									{friendStatusText(friend)}
-								</span>
-							</span>
-							<FriendJoinButton friend={friend} size="default" />
-						</div>
-					))}
-				</div>
-			)}
-		</section>
-	)
-}
-
-function UpdatesReady() {
-	const { updates: ready, error } = usePackUpdates()
-	return (
-		<section className="flex flex-[1_1_340px] flex-col gap-2.5">
-			<SectionTitle
-				action={
-					ready.length > 0 ? (
-						<Link
-							className="text-[13px] text-highlight hover:underline"
-							search={{ tab: 'updates' }}
-							to="/library"
-						>
-							Update all ({ready.length})
+							{selected.worlds > 4
+								? `All ${selected.worlds} worlds`
+								: 'Manage worlds'}
 						</Link>
 					) : undefined
 				}
 			>
-				Updates ready
+				Worlds
 			</SectionTitle>
-			{ready.length === 0 ? (
-				<p className="rounded-lg border border-dashed px-4 py-5 text-muted-foreground text-sm">
-					{error
-						? 'Couldn’t check for updates. Check your internet connection.'
-						: 'Everything is up to date.'}
-				</p>
-			) : (
-				ready.slice(0, 3).map(({ pack, release, place }) => (
-					<div className={CARD} key={pack.path}>
-						<ProjectIcon
-							className="size-10"
-							name={pack.name}
-							src={pack.icon}
+			{list.length ? (
+				<div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-4">
+					{list.map((world) => (
+						<WorldCard
+							key={world.folder}
+							version={selected}
+							world={world}
 						/>
-						<span className="flex min-w-0 flex-1 flex-col">
-							<span className="truncate font-semibold">
-								{pack.name}
-							</span>
-							<span className="truncate text-muted-foreground text-xs">
-								<span className="font-mono">
-									{pack.source.version} → {release.version}
-								</span>
-								{` · ${place.title}`}
-							</span>
-						</span>
-						<Button
-							nativeButton={false}
-							render={
-								<Link
-									search={{ tab: 'updates' }}
-									to="/library"
-								/>
-							}
-							variant="outline"
-						>
-							Update
-						</Button>
-					</div>
-				))
+					))}
+				</div>
+			) : (
+				<p className="text-muted-foreground text-sm">
+					No worlds in this version yet. Press Play and create one, or
+					copy one in from{' '}
+					<Link
+						className="text-highlight hover:underline"
+						params={{ id: selected.id }}
+						search={{ tab: 'worlds' }}
+						to="/versions/$id"
+					>
+						its worlds page
+					</Link>
+					.
+				</p>
 			)}
 		</section>
 	)
 }
 
-function JumpBackIn() {
-	const recent = getRecentServers().slice(0, 3)
+function ServerRow({
+	server,
+	joinedAt,
+}: {
+	server: ServerSummary | { id: string; name: string }
+	joinedAt?: string
+}) {
 	const { join } = useJoin()
-	const servers = useQueries({
+	const full = 'status' in server ? server : null
+	const online = full?.status.online
+	return (
+		<div className="flex items-center gap-3 py-2.5">
+			<ProjectIcon
+				className="size-10"
+				name={server.name}
+				src={full?.logoUrl ?? null}
+			/>
+			<span className="flex min-w-0 flex-1 flex-col">
+				<Link
+					className="truncate font-semibold hover:text-primary"
+					params={{ id: server.id }}
+					to="/servers/$id"
+				>
+					{server.name}
+				</Link>
+				<span className="truncate text-muted-foreground text-xs">
+					{online ? (
+						<>
+							<span className="text-online">●</span>{' '}
+							{formatCount(full.status.players)} playing
+						</>
+					) : full && online === false ? (
+						'Offline'
+					) : null}
+					{joinedAt
+						? `${online !== undefined ? ' · ' : ''}Joined ${formatRelative(joinedAt)}`
+						: null}
+				</span>
+			</span>
+			{joinedAt && full ? (
+				<Button
+					disabled={join.isPending}
+					onClick={() => join.mutate({ server: full })}
+					size="sm"
+				>
+					Join
+				</Button>
+			) : (
+				<Button
+					nativeButton={false}
+					render={
+						<Link params={{ id: server.id }} to="/servers/$id" />
+					}
+					size="sm"
+					variant="outline"
+				>
+					View
+				</Button>
+			)}
+		</div>
+	)
+}
+
+/** Servers you joined, then the busiest ones to fill the list. */
+function Servers() {
+	const recent = getRecentServers().slice(0, 4)
+	const details = useQueries({
 		queries: recent.map((item) => ({
 			queryKey: ['server', item.id],
 			staleTime: 60_000,
@@ -379,94 +279,103 @@ function JumpBackIn() {
 				).data,
 		})),
 	})
+	const busiest = useInfiniteQuery(
+		serverListQuery({
+			q: '',
+			sort: 'players',
+			category: [],
+			gameVersion: [],
+		}),
+	)
+	const known = new Set(recent.map((item) => item.id))
+	const more = (busiest.data?.pages[0]?.data ?? [])
+		.filter((server) => server.status.online && !known.has(server.id))
+		.slice(0, Math.max(0, 4 - recent.length))
+	if (!recent.length && !more.length) return null
 	return (
-		<section className="flex flex-[1_1_340px] flex-col gap-2.5">
+		<section className="flex min-w-0 flex-[1_1_380px] flex-col gap-1">
 			<SectionTitle
 				action={
-					<Link
-						className="text-[13px] text-highlight hover:underline"
-						to="/servers"
-					>
+					<Link className={LINK} to="/servers">
 						Find servers
 					</Link>
 				}
 			>
-				Jump back in
+				{recent.length ? 'Servers' : 'Busy servers right now'}
 			</SectionTitle>
-			{recent.length === 0 ? (
-				<p className="rounded-lg border border-dashed px-4 py-5 text-muted-foreground text-sm">
-					Servers you join from the app show up here.
-				</p>
-			) : (
-				recent.map((item, index) => {
-					const server = servers[index]?.data
-					return (
-						<div className={CARD} key={item.id}>
-							<ProjectIcon
-								className="size-10"
-								name={item.name}
-								src={server?.logoUrl ?? null}
-							/>
-							<span className="flex min-w-0 flex-1 flex-col">
-								<Link
-									className="truncate font-semibold hover:text-primary"
-									params={{ id: item.id }}
-									to="/servers/$id"
-								>
-									{server?.name ?? item.name}
-								</Link>
-								<span className="text-muted-foreground text-xs">
-									{server?.status.online ? (
-										<>
-											<span className="text-online">
-												●
-											</span>{' '}
-											{formatCount(server.status.players)}{' '}
-											playing ·{' '}
-										</>
-									) : null}
-									{formatRelative(item.joinedAt)}
-								</span>
-							</span>
-							<Button
-								className={cn(!server && 'opacity-60')}
-								disabled={!server || join.isPending}
-								onClick={() =>
-									server && join.mutate({ server })
-								}
-							>
-								Join
-							</Button>
-						</div>
-					)
-				})
-			)}
+			<div className="flex flex-col divide-y">
+				{recent.map((item, index) => (
+					<ServerRow
+						joinedAt={item.joinedAt}
+						key={item.id}
+						server={details[index]?.data ?? item}
+					/>
+				))}
+				{more.map((server) => (
+					<ServerRow key={server.id} server={server} />
+				))}
+			</div>
 		</section>
 	)
 }
 
-/** New game versions for the versions that follow the newest. */
-function GameUpdates() {
-	const updates = useVersionUpdates()
-	if (!updates.data?.length) return null
+function FriendsPlaying() {
+	const viewer = useViewer()
+	const friends = useFriends(Boolean(viewer.data))
+	const { setOpen } = useFriendsPanel()
+	const playing = (friends.data ?? []).filter(
+		(friend) => friend.status.playing,
+	)
+	if (!viewer.data || !playing.length) return null
 	return (
-		<div className="-mt-3 flex flex-col gap-2">
-			{updates.data.map((update) => (
-				<GameUpdateNotice key={update.fromId} update={update} />
-			))}
-		</div>
+		<section className="flex min-w-0 flex-[1_1_380px] flex-col gap-1">
+			<SectionTitle
+				action={
+					<button
+						className={LINK}
+						onClick={() => setOpen(true)}
+						type="button"
+					>
+						All friends
+					</button>
+				}
+			>
+				Friends playing
+			</SectionTitle>
+			<div className="flex flex-col divide-y">
+				{playing.map((friend) => (
+					<div
+						className="flex items-center gap-3 py-2.5"
+						key={friend.user.id}
+					>
+						<FriendAvatar online user={friend.user} />
+						<span className="flex min-w-0 flex-1 flex-col">
+							<span className="font-semibold">
+								{friend.user.displayName}
+							</span>
+							<span className="truncate text-muted-foreground text-xs">
+								{friendStatusText(friend)}
+							</span>
+						</span>
+						<FriendJoinButton friend={friend} size="sm" />
+					</div>
+				))}
+			</div>
+		</section>
 	)
 }
 
 export function HomePage() {
 	return (
-		<div className="flex flex-col gap-[26px] px-8 pt-2 pb-10">
+		<div className="-mt-px">
 			<PlayHero />
-			<GameUpdates />
-			<FriendsPlaying />
-			<div className="flex flex-wrap gap-5">
-				<UpdatesReady />
-				<JumpBackIn />
+			<div className="flex flex-col gap-8 px-8 pb-10">
+				<Notices />
+				<RecentWorlds />
+				<div className="flex flex-wrap gap-x-10 gap-y-8">
+					<FriendsPlaying />
+					<Servers />
+				</div>
 			</div>
 		</div>
 	)

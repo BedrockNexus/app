@@ -130,10 +130,12 @@ impl VersionsFile {
     }
 
     fn load(app: &AppHandle) -> Result<Self> {
-        Ok(std::fs::read(Self::path(app)?)
+        let mut file: Self = std::fs::read(Self::path(app)?)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default())
+            .unwrap_or_default();
+        modded::refresh_names(&mut file.modded);
+        Ok(file)
     }
 
     fn save(&self, app: &AppHandle) -> Result<()> {
@@ -287,6 +289,8 @@ pub struct RunningInfo {
     pub version: String,
     /// The app's version it runs from; None for the Store install.
     pub id: Option<String>,
+    /// LeviLamina's version, in a modded version.
+    pub loader_version: Option<String>,
 }
 
 fn count_packs(set_root: &Path) -> usize {
@@ -312,6 +316,7 @@ pub fn running_game(app: &AppHandle) -> Option<RunningInfo> {
             edition: game.edition,
             version: game.version.display(game.edition),
             id: None,
+            loader_version: None,
         });
     }
     let file = read_file(app).ok()?;
@@ -325,6 +330,7 @@ pub fn running_game(app: &AppHandle) -> Option<RunningInfo> {
                 edition: version.edition,
                 version: version.version.clone(),
                 id: Some(version.id.clone()),
+                loader_version: None,
             })
             .or_else(|| {
                 file.modded
@@ -334,6 +340,7 @@ pub fn running_game(app: &AppHandle) -> Option<RunningInfo> {
                         edition: Edition::Release,
                         version: version.version.clone(),
                         id: Some(version.id.clone()),
+                        loader_version: Some(version.loader_version.clone()),
                     })
             })
     })
