@@ -278,11 +278,12 @@ export function InstallToPicker({
 				<HugeiconsIcon className="size-3.5" icon={ArrowDown01Icon} />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="start" className="w-72">
-				<DropdownMenuLabel>Install to</DropdownMenuLabel>
+				{/* The label must be inside the group, or the menu crashes. */}
 				<DropdownMenuRadioGroup
 					onValueChange={(id) => onChange(id as string)}
 					value={value.id}
 				>
+					<DropdownMenuLabel>Install to</DropdownMenuLabel>
 					{list.map((version) => (
 						<DropdownMenuRadioItem
 							key={version.id}
